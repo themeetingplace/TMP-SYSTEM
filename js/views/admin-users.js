@@ -81,7 +81,7 @@ function roleBadge(role) {
     if (role === 'viewer') {
         return `<span class="status-badge muted"><i class="ph-fill ph-eye" aria-hidden="true"></i> Viewer</span>`;
     }
-    return `<span class="status-badge neutral"><i class="ph-fill ph-wrench" aria-hidden="true"></i> Admin</span>`;
+    return `<span class="status-badge neutral"><i class="ph-fill ph-eye" aria-hidden="true"></i> Admin</span>`;
 }
 
 function formatDate(iso) {
@@ -129,7 +129,7 @@ export function renderAdminUsers() {
                 <div>
                     <h2 class="card-title" style="margin-bottom: 0.25rem;"><i class="ph ph-user-gear"></i> 帳號管理</h2>
                     <p style="font-size: var(--text-xs); color: var(--text-muted); margin: 0;">
-                        管理可登入系統的 Google 帳號白名單。新增後該 email 需用 Google 登入一次才會啟用。
+                        新增帳號後，使用者可用該 Google 帳號登入。
                     </p>
                 </div>
                 <button class="btn btn-primary" id="btn-add-admin" data-fab="ph-user-plus">
@@ -140,10 +140,10 @@ export function renderAdminUsers() {
             <div style="background: var(--bg-secondary); border-left: 3px solid var(--color-info, #0ea5e9); padding: 0.75rem 1rem; margin-bottom: 1rem; border-radius: 4px; font-size: var(--text-xs); color: var(--text-secondary);">
                 <strong><i class="ph ph-info" aria-hidden="true"></i> 角色說明</strong>
                 <div style="margin-top: 0.4rem; line-height: 1.8; display: grid; gap: 0.25rem;">
-                    <div><i class="ph-fill ph-crown" aria-hidden="true" style="color: var(--color-primary);"></i> <strong>Owner</strong> — 最高權限，可管理其他帳號</div>
-                    <div><i class="ph-fill ph-wrench" aria-hidden="true" style="color: var(--text-secondary);"></i> <strong>Admin</strong> — 完整操作權限</div>
-                    <div><i class="ph-fill ph-hand-heart" aria-hidden="true" style="color: var(--color-info, #0ea5e9);"></i> <strong>小幫手 Helper</strong> — 可檢視授權資料，並送出館務報帳</div>
-                    <div><i class="ph-fill ph-eye" aria-hidden="true" style="color: var(--text-muted);"></i> <strong>Viewer</strong> — 預留給未來「全頁只能看」的角色（目前等同 Admin）</div>
+                    <div><i class="ph-fill ph-crown" aria-hidden="true" style="color: var(--color-primary);"></i> <strong>Owner</strong> — 可操作系統、管理帳號及指派館別</div>
+                    <div><i class="ph-fill ph-eye" aria-hidden="true" style="color: var(--text-secondary);"></i> <strong>Admin</strong> — 唯讀，僅可檢視 Owner 授權的共居館別</div>
+                    <div><i class="ph-fill ph-hand-heart" aria-hidden="true" style="color: var(--color-info, #0ea5e9);"></i> <strong>小幫手 Helper</strong> — 可查看授權館別及使用開放的功能</div>
+                    <div><i class="ph-fill ph-user" aria-hidden="true" style="color: var(--text-muted);"></i> <strong>Viewer</strong> — 預留角色，目前可執行一般營運操作</div>
                 </div>
             </div>
 

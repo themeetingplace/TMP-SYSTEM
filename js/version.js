@@ -1,12 +1,13 @@
 // 應用程式版本資訊 — 顯示在 sidebar footer + 「關於」彈窗
 // 改版時更新這裡 + index.html 的 ?v= cache-bust 字串
-export const APP_VERSION = '1.10.37';
+export const APP_VERSION = '1.10.38';
 export const APP_BUILD_DATE = '2026-11-29';
 export const APP_NAME = '聚空間 PMS';
 export const APP_COPYRIGHT = '© 2026 聚空間 THE MEETING PLACE';
 
 // 主要版本紀錄 — 給「關於」彈窗顯示
 export const APP_CHANGELOG = [
+    { version: '1.10.38', date: '2026-11-29', notes: '更新帳號管理的角色說明。' },
     { version: '1.10.37', date: '2026-11-29', notes: '移除 Admin 頁面上方的館別提示列。' },
     { version: '1.10.36', date: '2026-11-29', notes: '精簡版本紀錄，Admin 僅可查看 Owner 授權的共居館別。' },
     { version: '1.10.35', date: '2026-11-29', notes: 'Admin 改為唯讀，六個頁面可依館別篩選。' },
