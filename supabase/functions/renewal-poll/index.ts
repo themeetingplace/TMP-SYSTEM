@@ -93,12 +93,31 @@ interface Result {
     contracts: Array<{ id: string; tenant: string; status: string; reason?: string }>;
 }
 
+async function canRunRenewalPoll(req: Request): Promise<boolean> {
+    const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (!token) return false;
+    // The scheduled job uses the project's service role key.
+    if (SUPABASE_SERVICE_ROLE_KEY && token === SUPABASE_SERVICE_ROLE_KEY) return true;
+    const caller = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+        global: { headers: { Authorization: `Bearer ${token}` } }
+    });
+    const { data, error } = await caller.rpc('can_execute_renewal_poll');
+    return !error && data === true;
+}
+
 serve(async (req) => {
     if (req.method === 'OPTIONS') {
         return new Response('ok', { headers: CORS_HEADERS });
     }
     if (req.method !== 'POST') {
         return new Response('only POST', { status: 405, headers: CORS_HEADERS });
+    }
+
+    if (!await canRunRenewalPoll(req)) {
+        return new Response(JSON.stringify({ ok: false, error: 'Owner access required' }), {
+            status: 403,
+            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
+        });
     }
 
     try {

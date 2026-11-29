@@ -2,8 +2,9 @@
 // 給定 mode 後，把 properties / contracts / invoices / maintenances 篩成只屬於該 mode buildings 的子集
 import { mockData } from '../data.js';
 import { getMode } from './appMode.js';
+import { adminBuildingFilter } from './adminReadOnly.js';
 
-export function currentModeBuildingIdSet(mode = getMode()) {
+export function currentModeBuildingIdSet(mode = getMode(), { includeAdminFilter = true } = {}) {
     const targetMode = mode === 'managed' ? 'managed' : 'cohousing';
     let ids = new Set();
     (mockData.buildings || []).forEach(b => {
@@ -18,7 +19,21 @@ export function currentModeBuildingIdSet(mode = getMode()) {
         const allowed = new Set(helperBuildings);
         ids = new Set([...ids].filter(id => allowed.has(id)));
     }
-    return ids;
+    const selected = includeAdminFilter ? adminBuildingFilter(targetMode) : '';
+    return selected ? new Set(ids.has(selected) ? [selected] : []) : ids;
+}
+
+// 舊資料未填館別時，只有位置可唯一識別才歸館，避免代管同名床位混入。
+function uniqueBuildingByProperty(record) {
+    const properties = mockData.properties;
+    if (record.propertyId) {
+        const byId = properties.find(p => p.id === record.propertyId);
+        if (byId) return byId.buildingId;
+    }
+    const candidates = new Set(properties
+        .filter(p => record.propertyName && p.name === record.propertyName)
+        .map(p => p.buildingId));
+    return candidates.size === 1 ? [...candidates][0] : null;
 }
 
 export function filterPropertiesByMode(properties, mode = getMode()) {
@@ -28,6 +43,9 @@ export function filterPropertiesByMode(properties, mode = getMode()) {
 
 export function filterContractsByMode(contracts, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
+    if (adminBuildingFilter(mode)) {
+        return contracts.filter(c => ids.has(c.buildingId || uniqueBuildingByProperty(c)));
+    }
     // 統一邏輯: 優先用 buildingId (一致 source of truth)
     // 若 contract.buildingId 缺 (舊資料) → 退而靠 propertyName 反查 (給 cohousing 用)
     // (audit: 原本代管 contract 走 buildingId、共居 contract 走 propertyName 兩條 path 不對稱
@@ -44,6 +62,17 @@ export function filterContractsByMode(contracts, mode = getMode()) {
 
 export function filterInvoicesByMode(invoices, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
+    const selected = adminBuildingFilter(mode);
+    if (selected) {
+        const contracts = new Map(mockData.contracts.map(c => [c.id, c]));
+        return invoices.flatMap(inv => {
+            const contract = inv.contractId ? contracts.get(inv.contractId) : null;
+            const buildingId = inv.buildingId || contract?.buildingId
+                || uniqueBuildingByProperty(inv) || (contract && uniqueBuildingByProperty(contract));
+            if (!ids.has(buildingId)) return [];
+            return [inv.buildingId ? inv : { ...inv, buildingId }];
+        });
+    }
     // ⚠ 跟其他 filterXxxByMode 一致加 fallback — 之前這裡沒有,
     //   若 invoice.buildingId 因任何原因是 null (見 buildContractInvoice 註解),
     //   該筆帳單會在所有頁面永遠消失 (但資料庫裡其實存在), 誤導成「帳單不見了」
@@ -60,6 +89,13 @@ export function filterInvoicesByMode(invoices, mode = getMode()) {
 
 export function filterMaintenancesByMode(maintenances, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
+    if (adminBuildingFilter(mode)) {
+        return maintenances.filter(m => {
+            if (m.buildingId) return ids.has(m.buildingId);
+            const named = mockData.buildings.filter(b => b.name === m.propertyName);
+            return ids.has(uniqueBuildingByProperty(m) || (named.length === 1 ? named[0].id : null));
+        });
+    }
     const allowedPropNames = new Set(
         mockData.properties.filter(p => ids.has(p.buildingId)).map(p => p.name)
     );
@@ -92,6 +128,18 @@ export function filterMaintenancesByMode(maintenances, mode = getMode()) {
 
 export function filterTenantsByMode(tenants, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
+    if (adminBuildingFilter(mode)) {
+        const latestByTenant = new Map();
+        for (const c of mockData.contracts) {
+            const latest = latestByTenant.get(c.tenant);
+            if (!latest || (c.startDate || '') > (latest.startDate || '')) latestByTenant.set(c.tenant, c);
+        }
+        return tenants.filter(t => {
+            const current = uniqueBuildingByProperty({ propertyName: t.currentProperty });
+            const latest = latestByTenant.get(t.name);
+            return ids.has(current || latest?.buildingId || (latest && uniqueBuildingByProperty(latest)));
+        });
+    }
     const allowedPropNames = new Set(
         mockData.properties.filter(p => ids.has(p.buildingId)).map(p => p.name)
     );

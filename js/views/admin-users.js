@@ -208,7 +208,7 @@ function bindRowActions() {
 function openAdminForm(admin = null) {
     const isEdit = !!admin;
     const roleOptions = [
-        { value: 'admin', label: '🛠 Admin (完整 PMS 操作)' },
+        { value: 'admin', label: '👁 Admin（營運與報表唯讀）' },
         { value: 'owner', label: '👑 Owner (可管理其他帳號)' },
         { value: 'helper', label: '🤝 小幫手 (只能檢視部分資料)' },
         { value: 'viewer', label: '👁 Viewer (預留)' }

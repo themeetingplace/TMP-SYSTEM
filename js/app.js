@@ -33,13 +33,16 @@ import { getSession, signOut, updateDisplayName, updateAvatar, clearSensitiveLoc
 import { showLogin, showAccessDenied, bindPasswordToggles } from './views/login.js';
 import { applyAvatar, getAvatar, AVATAR_ICONS, AVATAR_COLORS } from './utils/avatar.js';
 import { APP_VERSION, APP_BUILD_DATE, APP_NAME, APP_COPYRIGHT, APP_CHANGELOG } from './version.js';
+import { ADMIN_DEFAULT_VIEW, ADMIN_VIEWS, isReadOnlyAdmin, renderAdminBuildingFilter, setAdminBuildingFilter } from './utils/adminReadOnly.js';
+import { currentModeBuildingIdSet } from './utils/modeFilter.js';
+import { getSortedBuildings } from './data.js';
 
 const viewContainer = document.getElementById('view-container');
 const pageTitle = document.getElementById('page-title');
 const navItems = document.querySelectorAll('.nav-item');
 
 // 角色說明：
-//   owner / admin / viewer = 看得到全部分頁 (差別在能不能管帳號 / 寫入)
+//   admin = 僅能檢視指定的營運與報表分頁
 //   helper = 小幫手 → 依帳號白名單看指定頁面；館務報帳可送審，其餘頁面維持唯讀
 //   helper 預設首頁 = 專屬值班工作台 (#dashboard)
 // helper 能看的 view (sidebar 已把 #finance 換成 #unsettled, 全員生效)
@@ -99,7 +102,9 @@ const routes = {
 };
 
 function handleRoute() {
+    if (!window.__currentRole) return;
     let hash = window.location.hash.substring(1);
+    const defaultView = isReadOnlyAdmin() ? ADMIN_DEFAULT_VIEW : (window.__currentRole === 'helper' ? HELPER_DEFAULT_HASH : 'dashboard');
     // 舊 URL #analysis 重定向到 #reports 並切到交叉分析 tab (不破壞 bookmark)
     if (hash === 'analysis') {
         reportState.activeTab = 'analysis';
@@ -111,12 +116,16 @@ function handleRoute() {
     const baseHash = hash.includes('/') ? hash.split('/')[0] : hash;
     if (!hash || !routes[baseHash]) {
         // helper 預設進住房一覽，其他角色進首頁
-        hash = window.__currentRole === 'helper' ? HELPER_DEFAULT_HASH : 'dashboard';
+        hash = defaultView;
         window.location.hash = hash;
         return;
     }
 
     const route = routes[baseHash];
+    if (isReadOnlyAdmin() && !ADMIN_VIEWS.has(baseHash)) {
+        window.location.hash = defaultView;
+        return;
+    }
     // owner-only route guard：非 owner 直接打 #admin-users 也擋掉
     if (route.ownerOnly && window.__currentRole !== 'owner') {
         showToast('此頁僅限 Owner 存取', 'warning');
@@ -152,7 +161,7 @@ function handleRoute() {
     // 帳務管理: finance / unsettled → 映射到 sidebar 的「帳務管理」
     // 收支分析已搬到 reports (報表) 之下
     const FINANCE_GROUP = ['finance', 'unsettled'];
-    const sidebarHash = FINANCE_GROUP.includes(baseHash) ? 'finance' : baseHash;
+    const sidebarHash = FINANCE_GROUP.includes(baseHash) ? 'finance' : (baseHash === 'occupancy' ? 'properties' : baseHash);
     // sidebar 每次 mode 切換會重 render，所以 navItems 要重抓
     document.querySelectorAll('.sidebar .nav-item').forEach(item => {
         const matchesView = item.dataset.view === sidebarHash;
@@ -175,8 +184,20 @@ function handleRoute() {
 
     const viewElement = document.createElement('div');
     viewElement.className = 'view-section active';
-    viewElement.innerHTML = route.render();
+    const mode = getMode();
+    let scopeBar = '';
+    if (isReadOnlyAdmin()) {
+        const ids = currentModeBuildingIdSet(mode, { includeAdminFilter: false });
+        scopeBar = renderAdminBuildingFilter(mode, getSortedBuildings().filter(b => ids.has(b.id)));
+    }
+    viewElement.innerHTML = scopeBar + route.render();
     viewContainer.appendChild(viewElement);
+    viewElement.querySelector('#admin-building-filter')?.addEventListener('change', e => {
+        setAdminBuildingFilter(mode, e.target.value);
+        reportState.activeBuilding = 'all';
+        handleRoute();
+        document.getElementById('admin-building-filter')?.focus();
+    });
 
     // 套用通用表格互動（dashboard / settings / occupancy / hub 不適用）
     //   dashboard: 沒表格
@@ -215,6 +236,7 @@ function handleRoute() {
 
 function updateMobileFab(viewElement) {
     document.querySelector('.mobile-fab')?.remove();
+    if (isReadOnlyAdmin()) return;
     const primary = viewElement.querySelector('[data-fab]');
     if (!primary) return;
     const icon = primary.dataset.fab || 'ph-plus';
@@ -352,7 +374,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // QW-C5: 全域 "/" 鍵聚焦 topbar 搜尋 (UI 上已有 kbd 提示)
 window.addEventListener('keydown', (e) => {
-    if (e.key !== '/') return;
+    if (e.key !== '/' || isReadOnlyAdmin()) return;
     // 不要在輸入欄位裡攔截
     const t = e.target;
     if (t.matches && t.matches('input, textarea, [contenteditable="true"]')) return;
@@ -394,7 +416,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
     // 1.6 取實際角色 (owner / admin / helper / viewer) — 給 nav 顯示控制 + route guard 用
     const myRole = await getCurrentRole();
-    window.__currentRole = myRole || 'admin'; // null → 預設 admin 避免破前端
+    window.__currentRole = myRole || 'admin'; // 無法取得角色時使用唯讀介面
     document.body.dataset.role = window.__currentRole;
     if (window.__currentRole === 'owner') {
         const navAdminUsers = document.getElementById('nav-admin-users');
@@ -451,7 +473,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     initModeSwitcher({
         onSwitch: (mode) => {
             // 切換模式一律先回首頁 (共居/代管同此)
-            const target = 'dashboard';
+            const target = isReadOnlyAdmin() ? ADMIN_DEFAULT_VIEW : 'dashboard';
             const current = window.location.hash.substring(1);
             if (current === target) {
                 // 同 hash 不會觸發 hashchange，手動 handleRoute 重 render
@@ -461,8 +483,10 @@ window.addEventListener('DOMContentLoaded', async () => {
             }
         }
     });
-    initGlobalSearch();
-    await initNotifications();
+    if (!isReadOnlyAdmin()) {
+        initGlobalSearch();
+        await initNotifications();
+    }
 
     // 4. 雲端優先：開機先拉一次 Supabase 才渲染
     showBootLoading();
@@ -477,15 +501,17 @@ window.addEventListener('DOMContentLoaded', async () => {
         renderSidebarForMode('managed');
     }
     // sync 完跑一次 pending 退租檢查 — 把生效日 ≤ today 的延後退租正式收掉
-    try {
-        const { store } = await import('./data.js');
-        const r = store.finalizePendingTerminations?.();
-        if (r?.processed > 0) console.log(`[pending-termination] 已處理 ${r.processed} 筆到期退租`);
-    } catch (e) { console.warn('[pending-termination] failed:', e); }
+    if (!isReadOnlyAdmin()) {
+        try {
+            const { store } = await import('./data.js');
+            const r = store.finalizePendingTerminations?.();
+            if (r?.processed > 0) console.log(`[pending-termination] 已處理 ${r.processed} 筆到期退租`);
+        } catch (e) { console.warn('[pending-termination] failed:', e); }
+    }
     handleRoute();
     // 資料載完後跑 audit (dry-run) — 有 affected 才彈 modal
-    setTimeout(() => promptRenewalAuditIfNeeded(), 800);
-    if (window.__currentRole !== 'helper') {
+    if (!isReadOnlyAdmin()) setTimeout(() => promptRenewalAuditIfNeeded(), 800);
+    if (!isReadOnlyAdmin() && window.__currentRole !== 'helper') {
         setTimeout(() => promptBundleAuditIfNeeded(), 1200);
     }
 });
@@ -596,6 +622,7 @@ window.showAboutApp = function() {
 
 // Account Settings — 接 Supabase Auth (email 唯讀、改顯示名稱、改密碼)
 window.showAccountSettings = async function() {
+    if (isReadOnlyAdmin()) return;
     const session = await getSession();
     if (!session) { showToast('尚未登入', 'warning'); return; }
     const user = session.user;

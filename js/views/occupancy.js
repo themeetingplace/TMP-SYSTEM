@@ -163,10 +163,17 @@ function rentCellFor(contract, month, today) {
 // 取得某床位所有 active / snoozed 合約，依 start_date 升冪排列
 // 一床可能同時有：現任(已 active 中) + 接續(未來 active，例如續租 or 換人)
 function getBedContracts(bed) {
-    return mockData.contracts
-        .filter(c => c.propertyName === bed.name)
+    return contractsForBed(bed)
         .filter(c => c.renewalState === 'active' || c.renewalState === 'snoozed')
         .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
+}
+
+function contractsForBed(bed) {
+    const uniqueName = mockData.properties.filter(p => p.name === bed.name).length === 1;
+    return mockData.contracts.filter(c => {
+        if (c.propertyId) return c.propertyId === bed.id;
+        return c.propertyName === bed.name && (c.buildingId ? c.buildingId === bed.buildingId : uniqueName);
+    });
 }
 
 // 渲染「續租鏈」的列 — 同租客接續續租合併成一列
@@ -275,9 +282,7 @@ function renderVacantRow(bed, months, stripeClass = '') {
 function renderRow(bed, months, today, stripeClass = '') {
     // renewed 合約雖然不單獨顯示，仍需作為兩期 active 合約之間的續租橋樑。
     // 例如 A(active) → B(renewed) → C(active) 必須維持同一列。
-    const chains = buildRenderableOccupancyChains(
-        mockData.contracts.filter(c => c.propertyName === bed.name)
-    );
+    const chains = buildRenderableOccupancyChains(contractsForBed(bed));
     if (chains.length === 0) return renderVacantRow(bed, months, stripeClass);
     const todayStr = today.toISOString().slice(0, 10);
     return chains

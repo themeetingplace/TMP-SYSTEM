@@ -459,6 +459,7 @@ async function pushLarge() {
 }
 
 export async function pushAll() {
+    if (window.__currentRole === 'admin') return { success: true, readOnly: true };
     const smallResult = await pushSmall();
     const largeResult = await pushLarge();
     const remaining = countDirtyRows();
@@ -478,6 +479,7 @@ export async function pushAll() {
 
 let pushTimer = null;
 function schedulePush(delay = 300) {
+    if (window.__currentRole === 'admin') return;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(() => { pushAll().catch(() => {}); }, delay);
 }
@@ -496,6 +498,7 @@ function withTimeout(promise, ms, label) {
     ]);
 }
 window.addEventListener('bms:delete', async (e) => {
+    if (window.__currentRole === 'admin') return;
     if (!navigator.onLine) return;
     const { table, id, snapshot } = e.detail || {};  // snapshot = row 被刪前的快照 (caller 可傳)
     if (!table || !id) return;

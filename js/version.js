@@ -1,12 +1,13 @@
 // 應用程式版本資訊 — 顯示在 sidebar footer + 「關於」彈窗
 // 改版時更新這裡 + index.html 的 ?v= cache-bust 字串
-export const APP_VERSION = '1.10.34';
+export const APP_VERSION = '1.10.35';
 export const APP_BUILD_DATE = '2026-11-29';
 export const APP_NAME = '聚空間 PMS';
 export const APP_COPYRIGHT = '© 2026 聚空間 THE MEETING PLACE';
 
 // 主要版本紀錄 — 給「關於」彈窗顯示
 export const APP_CHANGELOG = [
+    { version: '1.10.35', date: '2026-11-29', notes: 'Admin 改為唯讀：物件、合約、帳務、維修、租客與報表共用館別篩選，涵蓋帳務與報表子頁；正式資料的寫入由資料庫權限阻擋。' },
     { version: '1.10.34', date: '2026-11-29', notes: '修正住房一覽的續約合約被拆成兩列：已續約的中間期會保留作為前後合約的時間軸連結，同床位、同租客的接續合約維持單列顯示；不同租客仍各自分列。同步補齊信義館 R3-A 既有三期合約的續約關聯。' },
     { version: '1.10.33', date: '2026-11-29', notes: '待確認簽署檔新增「略過不處理」：經二次確認後移出待處理清單並清除暫存檔，不變更合約簽署狀態，也不通知租客重傳；系統保留管理員略過備註供後續查核。' },
     { version: '1.10.32', date: '2026-11-23', notes: '修正九筆租客資料卡在待上傳：清空的日期／時間欄位統一轉為空值，避免資料庫格式錯誤；同一資料表批次失敗時會自動逐筆隔離，正常資料不再被單筆錯誤連帶阻塞，設定頁並顯示各類待上傳筆數。' },

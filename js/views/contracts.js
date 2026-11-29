@@ -34,7 +34,7 @@ const SIGNATURE_REVIEW_BUCKET = 'contract-pdfs';
 const SIGNATURE_REVIEW_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 function canReviewContractSignatures() {
-    return ['owner', 'admin'].includes(String(window.__currentRole || '').toLowerCase());
+    return window.__currentRole === 'owner';
 }
 
 function signatureSubmissionFileSize(value) {
@@ -511,9 +511,8 @@ function contractProgressTimeline(c, lifecycle) {
         }
         const dateLabel = s.at ? `<div class="ctl-date">${fmtDate(s.at)}</div>` : '';
         return `
-            <div class="ctl-step ${stateCls}" role="button" tabindex="0"
-                 data-step-edit="${s.key}" data-contract-id="${esc(c.id)}"
-                 title="點擊手動編輯此步驟">
+            <div class="ctl-step ${stateCls}" ${window.__currentRole === 'admin' ? '' : `role="button" tabindex="0"
+                 data-step-edit="${s.key}" data-contract-id="${esc(c.id)}" title="點擊手動編輯此步驟"`}>
                 <div class="ctl-circle">${iconSymbol}</div>
                 <div class="ctl-label">${s.label}</div>
                 ${dateLabel}

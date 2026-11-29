@@ -59,6 +59,7 @@ async function requireAdmin(req: Request): Promise<{ ok: boolean; status?: numbe
     const { data: admin } = await supabase
         .from('admins').select('email,role').eq('email', email).maybeSingle();
     if (!admin) return { ok: false, status: 403, reason: `${email} not in admins` };
+    if (admin.role === 'admin') return { ok: false, status: 403, reason: 'Admin is read-only' };
     return { ok: true };
 }
 

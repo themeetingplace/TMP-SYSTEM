@@ -18,7 +18,8 @@ import { renderRangePicker, initRangePicker } from '../utils/dateRangePicker.js'
 import { reportState, invoiceInRange, getRangeLabel } from './report-state.js';
 import { exportLandlordReport } from './report-export.js';
 import { exportAnalysisReport } from './analysis-export.js';
-import { modeFilteredData } from '../utils/modeFilter.js';
+import { currentModeBuildingIdSet, modeFilteredData } from '../utils/modeFilter.js';
+import { adminBuildingFilter, isReadOnlyAdmin, setAdminBuildingFilter } from '../utils/adminReadOnly.js';
 import { getMode } from '../utils/appMode.js';
 import { GROUP_CUM_BASELINES } from '../constants.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
@@ -32,10 +33,8 @@ function _md() {
 }
 function _resetModeCache() { _modeData = null; }
 function _modeBuildings() {
-    const targetMode = getMode() === 'managed' ? 'managed' : 'cohousing';
-    // ⚠ 不能用 _modeBuildings() 否則無限遞迴 (歷史 replace_all 誤傷)
-    return getSortedBuildings({ activeOnly: true })
-        .filter(b => (b.mode || 'cohousing') === targetMode);
+    const ids = currentModeBuildingIdSet();
+    return getSortedBuildings({ activeOnly: !adminBuildingFilter(getMode()) }).filter(b => ids.has(b.id));
 }
 // 注意: reports.js 不從 chartTheme 讀色 — 全部 hex literal，跟 dashboard.js 一致避開 Chart.js v4.5 動畫 bug
 
@@ -326,6 +325,7 @@ function computeMoveInOutTrend(building, endDate, monthCount = 6) {
 
 // 各館子標籤列 — Tab 2 / Tab 3 共用
 function renderBuildingSubTabs() {
+    if (isReadOnlyAdmin()) return '';
     const buildings = _modeBuildings();
     const active = reportState.activeBuilding || 'all';
     return `
@@ -461,6 +461,7 @@ function show15thDetailModal(dateISO, buildingId) {
 // 5 個營運 KPI tiles 共用渲染 (含 15 號結算入住率)
 // buildingId: 傳單館 id → 15 號快照只算該館; 傳 null → 全部館合計
 function renderOperationalKpiTiles(k, buildingId = null) {
+    buildingId ||= adminBuildingFilter(getMode()) || null;
     const occ = statusLight(k.occRate, 0.95, 0.80);
     const renewalRateColor = k.renewalRate == null
         ? 'var(--text-main)'
@@ -512,7 +513,7 @@ function renderOperationalKpiTiles(k, buildingId = null) {
 function renderBuildingsTab() {
     const range = reportState.viewRange;
     const buildings = _modeBuildings();
-    const active = reportState.activeBuilding || 'all';
+    const active = adminBuildingFilter(getMode()) || reportState.activeBuilding || 'all';
     const subTabs = renderBuildingSubTabs();
 
     if (active === 'all') {
@@ -576,6 +577,7 @@ function renderBuildingsTab() {
     // 單館 view
     const building = buildings.find(b => b.id === active);
     if (!building) {
+        if (isReadOnlyAdmin()) return emptyState({ mode: 'block', icon: 'ph-buildings', title: '沒有符合的館別' });
         reportState.activeBuilding = 'all';
         return renderBuildingsTab();
     }
@@ -808,7 +810,7 @@ function renderExpensePie(items) {
 function renderAnalysisTab() {
     // 代管 mode 走專屬內容 (屋主結算 / 代管費 / 押金)；共居走原本 P&L
     if (getMode() === 'managed') return renderManagedAnalysis();
-    const active = reportState.activeBuilding || 'all';
+    const active = adminBuildingFilter(getMode()) || reportState.activeBuilding || 'all';
     const subTabs = renderBuildingSubTabs();
     if (active !== 'all') {
         return `${subTabs}${renderSingleBuildingAnalysis(active)}`;
@@ -823,7 +825,8 @@ function renderAnalysisTab() {
 //   3. 各代管房屋本期結算明細
 function renderManagedAnalysis() {
     const range = reportState.viewRange;
-    const managedBuildings = mockData.buildings.filter(b => b.mode === 'managed');
+    const scope = currentModeBuildingIdSet('managed');
+    const managedBuildings = mockData.buildings.filter(b => scope.has(b.id));
     const buildings = managedBuildings.filter(b => b.status === 'active');
     const managedBuildingIds = new Set(managedBuildings.map(b => b.id));
     const settlements = (mockData.settlements || []).filter(s => {
@@ -1390,8 +1393,7 @@ function computeYearlyData(year) {
     const yearStr = String(year);
     const md = _md();
     // 走系統共用排序 — id 升冪，跟其他頁面一致
-    const buildings = getSortedBuildings({ activeOnly: true })
-        .filter(b => (md.mode === 'managed' ? b.mode === 'managed' : b.mode !== 'managed'));
+    const buildings = _modeBuildings();
 
     const invs = md.invoices.filter(i =>
         !isPreCutoff(i) && isSettled(i) && (i.paidDate || i.dueDate || '').startsWith(yearStr)
@@ -1798,7 +1800,8 @@ export function initReportsActions(scope) {
     scope.querySelectorAll('[data-building-sub]').forEach(el => {
         el.addEventListener('click', (e) => {
             e.preventDefault();
-            reportState.activeBuilding = el.dataset.buildingSub;
+            if (isReadOnlyAdmin()) setAdminBuildingFilter(getMode(), el.dataset.buildingSub);
+            else reportState.activeBuilding = el.dataset.buildingSub;
             refreshView();
         });
     });

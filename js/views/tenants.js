@@ -1,7 +1,9 @@
 ﻿import { mockData, store } from '../data.js';
 import { openFormModal, openConfirm, openDetailModal, openModal, showToast, refreshView } from '../utils/ui.js';
 import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
-import { filterTenantsByMode } from '../utils/modeFilter.js';
+import { filterContractsByMode, filterTenantsByMode } from '../utils/modeFilter.js';
+import { adminBuildingFilter } from '../utils/adminReadOnly.js';
+import { getMode } from '../utils/appMode.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
 import { rowAction, rowActionGroup } from '../utils/rowActions.js';
 import { entityCard } from '../utils/entityCard.js';
@@ -253,7 +255,10 @@ export function showTenantDetails(id) {
     const statusClass = t.status === '居住中' ? 'success' : t.status === '待入住' ? 'warning' : 'info';
 
     // 入住紀錄 — 該租客所有合約（含 active / renewed / terminated），按起始日新→舊
-    const allContracts = mockData.contracts
+    const visibleContracts = adminBuildingFilter(getMode())
+        ? filterContractsByMode(mockData.contracts)
+        : mockData.contracts;
+    const allContracts = visibleContracts
         .filter(c => c.tenant === t.name)
         .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
 
@@ -357,11 +362,11 @@ export function showTenantDetails(id) {
             ${idStatusBadge}
             ${t.idCardFrontPath ? `<button class="btn btn-outline" style="padding: 0.25rem 0.55rem; font-size: var(--text-xs);" data-action="view-id-card" data-path="${escapeAttr(t.idCardFrontPath)}" data-side="正面"><i class="ph ph-eye"></i> 查看正面</button>` : ''}
             ${t.idCardBackPath ? `<button class="btn btn-outline" style="padding: 0.25rem 0.55rem; font-size: var(--text-xs);" data-action="view-id-card" data-path="${escapeAttr(t.idCardBackPath)}" data-side="反面"><i class="ph ph-eye"></i> 查看反面</button>` : ''}
-            <label class="btn btn-outline" style="padding: 0.25rem 0.55rem; font-size: var(--text-xs); cursor: pointer;">
+            <label class="btn btn-outline" data-write style="padding: 0.25rem 0.55rem; font-size: var(--text-xs); cursor: pointer;">
                 <input type="file" accept="image/jpeg,image/png,image/webp" data-action="upload-id-card" data-side="front" hidden>
                 <i class="ph ph-upload-simple"></i> ${t.idCardFrontPath ? '更換正面' : '上傳正面'}
             </label>
-            <label class="btn btn-outline" style="padding: 0.25rem 0.55rem; font-size: var(--text-xs); cursor: pointer;">
+            <label class="btn btn-outline" data-write style="padding: 0.25rem 0.55rem; font-size: var(--text-xs); cursor: pointer;">
                 <input type="file" accept="image/jpeg,image/png,image/webp" data-action="upload-id-card" data-side="back" hidden>
                 <i class="ph ph-upload-simple"></i> ${t.idCardBackPath ? '更換反面' : '上傳反面'}
             </label>

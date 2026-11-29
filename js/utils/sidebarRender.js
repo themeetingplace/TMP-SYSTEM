@@ -5,6 +5,7 @@
 import { mockData } from '../data.js';
 import { getMode, setMode } from './appMode.js';
 import { escapeHtml as esc } from './escape.js';
+import { ADMIN_VIEWS, isReadOnlyAdmin } from './adminReadOnly.js';
 
 let originalNavHtml = null;   // 共居 mode 的靜態 nav (用 innerHTML 暫存 + 還原)
 
@@ -43,6 +44,7 @@ function buildManagedNavHtml() {
     const sharedGroup = `
         <div class="nav-group">
             <span class="nav-section-label">跨房屋</span>
+            ${isReadOnlyAdmin() ? `<a href="#properties" class="nav-item" data-view="properties" data-label="物件管理"><i class="ph ph-house"></i><span class="nav-label">物件管理</span></a>` : ''}
             <a href="#contracts" class="nav-item" data-view="contracts" data-label="合約管理">
                 <i class="ph ph-file-text"></i>
                 <span class="nav-label">合約管理</span>
@@ -119,6 +121,14 @@ export function renderSidebarForMode(mode = getMode()) {
         nav.innerHTML = buildManagedNavHtml();
     } else {
         if (originalNavHtml != null) nav.innerHTML = originalNavHtml;
+    }
+    if (isReadOnlyAdmin()) {
+        nav.querySelectorAll('.nav-item').forEach(item => {
+            if (!ADMIN_VIEWS.has(item.dataset.view)) item.remove();
+        });
+        nav.querySelectorAll('.nav-group').forEach(group => {
+            if (!group.querySelector('.nav-item')) group.remove();
+        });
     }
     // 更新 mode switcher active 狀態
     document.querySelectorAll('.mode-switch-btn').forEach(btn => {

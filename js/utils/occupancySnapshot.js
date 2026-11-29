@@ -25,7 +25,7 @@ function collectOccupied(data, dateISO, buildingId, mode) {
     const { targetMode, allowedBuildingIds, beds } = scopedBeds(data, buildingId, mode);
     const bedKeys = new Set(beds.map(p => `${p.buildingId}\u0000${p.name}`));
     const bedKeysByName = new Map();
-    beds.forEach(p => {
+    (data.properties || []).forEach(p => {
         if (!bedKeysByName.has(p.name)) bedKeysByName.set(p.name, []);
         bedKeysByName.get(p.name).push(`${p.buildingId}\u0000${p.name}`);
     });
@@ -47,7 +47,7 @@ function collectOccupied(data, dateISO, buildingId, mode) {
         } else {
             const candidates = bedKeysByName.get(contract.propertyName) || [];
             // 舊資料沒有 buildingId 時，只有名稱唯一才能安全歸館，避免同名床位跨館誤算。
-            if (candidates.length === 1) bedKey = candidates[0];
+            if (candidates.length === 1 && bedKeys.has(candidates[0])) bedKey = candidates[0];
         }
         if (!bedKey) return;
         if (!byBed.has(bedKey)) byBed.set(bedKey, []);

@@ -3898,6 +3898,38 @@ body[data-role="helper"] .rp-verify-done[data-write] { display: none !important;
 /* 住房一覽 — 入住按鈕 + 退房 checkbox 隱藏 (helper 不能寫入這些) */
 body[data-role="helper"] .occ-checkin-btn,
 body[data-role="helper"] .occ-terminate-check { display: none !important; }
+
+/* Admin 營運檢視：保留篩選、日期、排序與明細。 */
+.admin-view-scope {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem;
+    padding: .75rem 1rem;
+    margin-bottom: 1rem;
+}
+.admin-view-scope label { font-weight: 700; }
+.admin-view-scope select { width: auto; max-width: 100%; min-width: 9rem; }
+body[data-role="admin"] :is(
+    [data-write], [data-fab], [data-section-action], [id^="btn-new-"],
+    [id^="btn-bulk-"], [id^="btn-export"], [id^="btn-gen-"], #btn-ask-renewal,
+    #btn-confirm-renewals, #btn-bundle-contracts, #contracts-select-all, #check-all,
+    .contract-bundle-cb, .unsettled-table .row-check, .occ-decision-btns, .occ-terminate-check,
+    [data-action="checkin-bed"], [data-action="edit-note"], [data-action="manage-rooms"],
+    [data-action="toggle-status"], [data-action="edit"], [data-action="edit-house"], [data-action="delete"],
+    [data-action="edit-from-detail"], [data-action="start"], [data-action="complete"],
+    [data-action="renew"], [data-action="terminate"], [data-action="snooze"],
+    [data-action="upload-signed"], [data-action="send-line"], [data-action^="unbundle-"],
+    [data-action="settle"], [data-action="verify"], [data-action="remind"],
+    [data-action="report-payment"], [data-action="reject-helper-report"],
+    [data-action="merge-line"], [data-action="unbind-line"], [data-action^="export-"],
+    [data-action="download"], [onclick^="window.uploadSignedContractFile"], .search-bar, .notification-btn, .sync-indicator,
+    .profile-action:not(.profile-action-danger), .tenant-building-filters
+) { display: none !important; }
+body[data-role="admin"] :is(.area-filter-row, .filter-tabs):has([data-filter-group="building"]),
+body[data-role="admin"] :is(.area-filter-row, .filter-tabs):has([data-filter-group="area"]) {
+    display: none !important;
+}
 /* 床位 / 租客 link / 備註 都還是可點 — 備註可編輯、床位/租客是 read-only 詳細視窗 */
 
 /* === 館務報帳 ==========================================================
