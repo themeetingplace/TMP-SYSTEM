@@ -1,5 +1,6 @@
 import { renderDashboard } from './views/dashboard.js';
 import { renderHelperDashboard, initHelperDashboardActions } from './views/helper-dashboard.js';
+import { renderHelperTraining, initHelperTrainingActions } from './views/helper-training.js';
 import { renderPropertiesHub, initPropertiesHubActions, forceHubTab } from './views/properties-hub.js';
 import { renderManagedHouse, initManagedHouseActions, showNewManagedHouseForm } from './views/managed-house.js';
 import { renderManagedOwners, initManagedOwnersActions } from './views/managed-owners.js';
@@ -35,6 +36,7 @@ import { applyAvatar, getAvatar, AVATAR_ICONS, AVATAR_COLORS } from './utils/ava
 import { APP_VERSION, APP_BUILD_DATE, APP_NAME, APP_COPYRIGHT, APP_CHANGELOG } from './version.js';
 import { escapeHtmlMultiline } from './utils/escape.js';
 import { ADMIN_DEFAULT_VIEW, ADMIN_VIEWS, isReadOnlyAdmin } from './utils/adminReadOnly.js';
+import { isOperationsReadOnly } from './utils/helperAccess.js';
 
 const viewContainer = document.getElementById('view-container');
 const pageTitle = document.getElementById('page-title');
@@ -64,11 +66,12 @@ let HELPER_ALLOWED = new Set(['dashboard', 'properties', 'occupancy', 'contracts
 let HELPER_DEFAULT_HASH = 'dashboard';
 // 依 view keys 算出可進入的 route 集合 + 落地頁
 function applyHelperViews(views) {
-    const eff = (Array.isArray(views) && views.length) ? views : DEFAULT_HELPER_VIEWS;
+    const eff = Array.isArray(views) ? (views.length ? views : DEFAULT_HELPER_VIEWS) : [];
     const routes = new Set();
     eff.forEach(v => (HELPER_PAGE_ROUTES[v] || []).forEach(r => routes.add(r)));
     // 專屬首頁是小幫手的安全入口；內容仍只使用授權館別與已開放功能。
     routes.add('dashboard');
+    routes.add('helper-training'); // 共用教戰手冊，不取用特定館別或帳務資料。
     HELPER_ALLOWED = routes;
     HELPER_DEFAULT_HASH = 'dashboard';
     window.__helperViews = eff;
@@ -81,6 +84,7 @@ function initHome(scope) {
 }
 const routes = {
     dashboard:     { title: '首頁',         group: '總覽', render: renderHome, init: initHome },
+    'helper-training': { title: '小幫手教戰手冊', group: '總覽', render: renderHelperTraining, init: initHelperTrainingActions, helperOnly: true },
     properties:    { title: '物件管理',     group: '營運', render: renderPropertiesHub, init: initPropertiesHubActions, isHub: true },
     occupancy:     { title: '住房一覽',     group: '營運', render: renderPropertiesHub, init: initPropertiesHubActions, isHub: true, forceHubTab: 'occupancy' },
     contracts:     { title: '合約管理',     group: '營運', render: renderContracts,  init: initContractActions },
@@ -100,6 +104,7 @@ const routes = {
     'm-leads':       { title: '委託諮詢',       group: '代管',   render: renderManagedLeads,       init: initManagedLeadsActions, allowedModes: ['managed'] }
 };
 
+let disposeActiveView = null;
 function handleRoute() {
     if (!window.__currentRole) return;
     let hash = window.location.hash.substring(1);
@@ -122,6 +127,10 @@ function handleRoute() {
 
     const route = routes[baseHash];
     if (isReadOnlyAdmin() && !ADMIN_VIEWS.has(baseHash)) {
+        window.location.hash = defaultView;
+        return;
+    }
+    if (route.helperOnly && window.__currentRole !== 'helper') {
         window.location.hash = defaultView;
         return;
     }
@@ -160,7 +169,7 @@ function handleRoute() {
     // 帳務管理: finance / unsettled → 映射到 sidebar 的「帳務管理」
     // 收支分析已搬到 reports (報表) 之下
     const FINANCE_GROUP = ['finance', 'unsettled'];
-    const sidebarHash = FINANCE_GROUP.includes(baseHash) ? 'finance' : (baseHash === 'occupancy' ? 'properties' : baseHash);
+    const sidebarHash = FINANCE_GROUP.includes(baseHash) && window.__currentRole !== 'helper' ? 'finance' : (baseHash === 'occupancy' ? 'properties' : baseHash);
     // sidebar 每次 mode 切換會重 render，所以 navItems 要重抓
     document.querySelectorAll('.sidebar .nav-item').forEach(item => {
         const matchesView = item.dataset.view === sidebarHash;
@@ -179,6 +188,8 @@ function handleRoute() {
     }
 
     // Clear Container and Render
+    disposeActiveView?.();
+    disposeActiveView = null;
     viewContainer.innerHTML = '';
 
     const viewElement = document.createElement('div');
@@ -197,7 +208,8 @@ function handleRoute() {
 
     // 各 view 自己的 init（綁定事件等）
     if (typeof route.init === 'function') {
-        route.init(viewElement);
+        const cleanup = route.init(viewElement);
+        if (typeof cleanup === 'function') disposeActiveView = cleanup;
     }
 
     // Dashboard 圖表
@@ -442,7 +454,6 @@ window.addEventListener('DOMContentLoaded', async () => {
         // helper 只能看共居 — 隱藏模式切換按鈕 + 強制鎖在 cohousing
         const modeSwitcher = document.querySelector('.mode-switcher');
         if (modeSwitcher) modeSwitcher.style.display = 'none';
-        try { localStorage.setItem('pms-app-mode', 'cohousing'); } catch {}
         // 強制把當前路徑改成 helper 預設頁 (避免登入時還停在 #dashboard)
         if (!HELPER_ALLOWED.has(window.location.hash.substring(1))) {
             window.location.hash = HELPER_DEFAULT_HASH;
@@ -489,7 +500,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         renderSidebarForMode('managed');
     }
     // sync 完跑一次 pending 退租檢查 — 把生效日 ≤ today 的延後退租正式收掉
-    if (!isReadOnlyAdmin()) {
+    if (!isOperationsReadOnly()) {
         try {
             const { store } = await import('./data.js');
             const r = store.finalizePendingTerminations?.();
@@ -498,8 +509,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
     handleRoute();
     // 資料載完後跑 audit (dry-run) — 有 affected 才彈 modal
-    if (!isReadOnlyAdmin()) setTimeout(() => promptRenewalAuditIfNeeded(), 800);
-    if (!isReadOnlyAdmin() && window.__currentRole !== 'helper') {
+    if (!isOperationsReadOnly()) setTimeout(() => promptRenewalAuditIfNeeded(), 800);
+    if (!isOperationsReadOnly()) {
         setTimeout(() => promptBundleAuditIfNeeded(), 1200);
     }
 });
@@ -545,10 +556,13 @@ window.refreshCurrentView = handleRoute;
 // debounce：一次「+入住」可能連續觸發 4-8 個 realtime 事件，全部合併成 1 次 re-render，避免畫面狂閃
 let _dataChangedTimer = null;
 window.addEventListener('bms:data-changed', (e) => {
+    if (window.location.hash === '#helper-training') return;
     // 若 modal 開著就跳過渲染 — 避免 input focus 跳掉、表單清空之類
     if (document.querySelector('.modal-overlay')) return;
     clearTimeout(_dataChangedTimer);
-    _dataChangedTimer = setTimeout(() => handleRoute(), 150);
+    _dataChangedTimer = setTimeout(() => {
+        if (window.location.hash !== '#helper-training') handleRoute();
+    }, 150);
 });
 
 // 續租流程「待詢問」/「待確認建約」提醒 (2026-07-19 改成手動確認) 已從

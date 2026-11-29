@@ -2,6 +2,7 @@
 // 一切以 getMode() 為準，setMode() 會 dispatch event 觸發 sidebar / view 重 render
 
 import { isReadOnlyAdmin } from './adminReadOnly.js';
+import { isHelper } from './helperAccess.js';
 
 const STORAGE_KEY = 'pms-app-mode';
 const VALID_MODES = ['cohousing', 'managed'];
@@ -16,11 +17,12 @@ let currentMode = (() => {
 })();
 
 export function getMode() {
-    return isReadOnlyAdmin() ? DEFAULT_MODE : currentMode;
+    return isReadOnlyAdmin() || isHelper() ? DEFAULT_MODE : currentMode;
 }
 
 export function setMode(mode) {
     if (isReadOnlyAdmin()) return false;
+    if (isHelper()) return false;
     if (!VALID_MODES.includes(mode)) return false;
     if (mode === currentMode) return false;
     currentMode = mode;
@@ -48,6 +50,7 @@ export function applyModeAttribute() {
 // 直接讀新值 + dispatch event，呼叫者用 event listener 重 render
 window.addEventListener('storage', (e) => {
     if (isReadOnlyAdmin()) return;
+    if (isHelper()) return;
     if (e.key !== STORAGE_KEY) return;
     if (!VALID_MODES.includes(e.newValue)) return;
     if (e.newValue === currentMode) return;

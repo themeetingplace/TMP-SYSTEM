@@ -1,6 +1,8 @@
 // 頂部全域搜尋 + 通知中心
 import { mockData } from '../data.js';
 import { showToast } from './ui.js';
+import { canHelperView, isHelper } from './helperAccess.js';
+import { filterContractsByMode, filterInvoicesByMode, filterPropertiesByMode, filterTenantsByMode } from './modeFilter.js';
 import {
     detectNewTenantRegistrations,
     getDismissedNotificationIds,
@@ -66,20 +68,25 @@ export function initGlobalSearch() {
 function searchAll(query) {
     const q = query.toLowerCase();
     const matches = (text) => text && text.toLowerCase().includes(q);
+    const helper = isHelper();
+    const properties = helper ? filterPropertiesByMode(mockData.properties) : mockData.properties;
+    const tenants = helper ? filterTenantsByMode(mockData.tenants) : mockData.tenants;
+    const contracts = helper ? filterContractsByMode(mockData.contracts) : mockData.contracts;
+    const invoices = helper ? filterInvoicesByMode(mockData.invoices).filter(i => i.direction === 'in') : mockData.invoices;
 
     return {
-        properties: mockData.properties.filter(p =>
+        properties: canHelperView('occupancy') ? properties.filter(p =>
             matches(p.name) || matches(p.address) || matches(p.tenant) || matches(p.id)
-        ).slice(0, 5),
-        tenants: mockData.tenants.filter(t =>
+        ).slice(0, 5) : [],
+        tenants: canHelperView('tenants') ? tenants.filter(t =>
             matches(t.name) || matches(t.phone) || matches(t.email) || matches(t.currentProperty)
-        ).slice(0, 5),
-        contracts: mockData.contracts.filter(c =>
+        ).slice(0, 5) : [],
+        contracts: canHelperView('contracts') ? contracts.filter(c =>
             matches(c.id) || matches(c.tenant) || matches(c.propertyName)
-        ).slice(0, 3),
-        invoices: mockData.invoices.filter(i =>
+        ).slice(0, 3) : [],
+        invoices: canHelperView('unsettled') ? invoices.filter(i =>
             matches(i.id) || matches(i.tenant) || matches(i.propertyName) || matches(i.type)
-        ).slice(0, 3)
+        ).slice(0, 3) : []
     };
 }
 
@@ -218,6 +225,7 @@ export async function initNotifications() {
         // 逾期帳單
         mockData.invoices.filter(inv =>
             inv.status === '欠繳' && new Date(inv.dueDate) < new Date(TODAY)
+            && canHelperView('unsettled')
             && canHelperViewNotification('', inv, { featureKey: 'dashboard_rent_collection' })
         ).forEach(inv => {
             notifications.push({

@@ -17,6 +17,7 @@ import { settlementPreview } from '../utils/invoiceSettlement.js';
 import { supabase } from '../supabase.js';
 import { buildRentCollectionRows, rentCollectionStatusMeta } from '../utils/helperRentCollectionData.js';
 import { openRentPaymentReportForm } from '../utils/rentPaymentReportForm.js';
+import { canHelperView, isHelper, isOperationsReadOnly } from '../utils/helperAccess.js';
 import { resolveInvoiceContractPeriod } from '../utils/invoicePeriod.js';
 
 // 類別 → type-chip class (語意色 — 跟 finance.js 同套)
@@ -1259,6 +1260,7 @@ export async function initUnsettledActions(scope) {
     scope.querySelectorAll('.unsettled-action').forEach(btn => {
         btn.addEventListener('click', (e) => {
             const action = e.currentTarget.dataset.action;
+            if (isOperationsReadOnly() && !(isHelper() && action === 'report-payment' && canHelperView('unsettled'))) return;
             const id = e.currentTarget.dataset.id;
             const inv = mockData.invoices.find(x => x.id === id);
             if (!inv) return;

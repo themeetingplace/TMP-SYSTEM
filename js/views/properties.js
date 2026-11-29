@@ -3,6 +3,7 @@ import { escapeHtml as esc } from '../utils/escape.js';
 import { openFormModal, openConfirm, openDetailModal, openModal, showToast, showUndoToast, refreshView, initCustomSelects, initFormWizard, initFinalReceivable } from '../utils/ui.js';
 import { showTenantDetails } from './tenants.js';
 import { filterPropertiesByMode } from '../utils/modeFilter.js';
+import { canHelperView, isHelper, isOperationsReadOnly } from '../utils/helperAccess.js';
 import { getMode } from '../utils/appMode.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
 import { rowAction, rowActionGroup } from '../utils/rowActions.js';
@@ -307,6 +308,7 @@ export function renderProperties() {
 }
 
 export function showPropertyForm(property = null, preset = null, options = {}) {
+    if (isOperationsReadOnly()) return;
     const isEdit = !!property;
     // structuralOnly: true → 只顯示結構欄位（館別/房間/字母/性別/人數/租金）
     // 用於「系統設定 → 館別 → 房間/床位」的編輯（不該管租客/合約/狀態）
@@ -424,12 +426,13 @@ export function showPropertyForm(property = null, preset = null, options = {}) {
 }
 
 export function showPropertyDetails(propertyId) {
-    const p = mockData.properties.find(x => x.id === propertyId);
+    if (!canHelperView('occupancy')) return;
+    const p = (isHelper() ? filterPropertiesByMode(mockData.properties) : mockData.properties).find(x => x.id === propertyId);
     if (!p) return;
     const { area, bed } = parsePropertyName(p.name);
     const statusClass = statusClassOf(p.status);
     const tenantObj = p.tenant ? mockData.tenants.find(t => t.name === p.tenant) : null;
-    const tenantValue = tenantObj
+    const tenantValue = tenantObj && canHelperView('tenants')
         ? `<button class="tenant-link" data-tenant-id="${tenantObj.id}">${p.tenant}</button>`
         : (p.tenant || '無');
 
@@ -466,6 +469,7 @@ export function showPropertyDetails(propertyId) {
 // === 新增入住：把現有空床指派給租客 ===
 // opts.preselectBedId: 已知床位 → 跳過館別/床位選擇，直接選租客 + 日期
 export function showCheckinAssignmentForm(opts = {}) {
+    if (isOperationsReadOnly()) return;
     const activeBuildings = getSortedBuildings({ activeOnly: true });
     const buildingOptions = activeBuildings.map(b => ({ value: b.id, label: b.name }));
     // 只列「目前沒有 active 合約」的租客 — 避免一人多床

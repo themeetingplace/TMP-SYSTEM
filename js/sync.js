@@ -28,6 +28,7 @@ import {
     hasDirtyRows
 } from './data.js';
 import { TABLES, SMALL_TABLES, LARGE_TABLES } from './db-mapping.js';
+import { isOperationsReadOnly } from './utils/helperAccess.js';
 
 const LAST_SYNC_KEY = 'pms-last-sync';
 const LEGACY_LAST_SYNC_KEY = 'bms-last-sync';
@@ -198,7 +199,7 @@ export async function pullAll({ mode = 'full', reason = 'manual', tableKeys = nu
                     mockData[t.src].forEach(r => localById.set(r[pkJs], r));
                     const remoteIds = incremental ? null : new Set((data || []).map(r => r[t.pk]));
 
-                    const dirtySet = window.__currentRole === 'admin' ? null : dirtyRows[t.src];
+                    const dirtySet = isOperationsReadOnly() ? null : dirtyRows[t.src];
                     let added = 0, replaced = 0, preserved = 0;
                     (data || []).forEach(raw => {
                         const id = raw[t.pk];
@@ -459,7 +460,7 @@ async function pushLarge() {
 }
 
 export async function pushAll() {
-    if (window.__currentRole === 'admin') return { success: true, readOnly: true };
+    if (isOperationsReadOnly()) return { success: true, readOnly: true };
     const smallResult = await pushSmall();
     const largeResult = await pushLarge();
     const remaining = countDirtyRows();
@@ -479,7 +480,7 @@ export async function pushAll() {
 
 let pushTimer = null;
 function schedulePush(delay = 300) {
-    if (window.__currentRole === 'admin') return;
+    if (isOperationsReadOnly()) return;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(() => { pushAll().catch(() => {}); }, delay);
 }
@@ -498,7 +499,7 @@ function withTimeout(promise, ms, label) {
     ]);
 }
 window.addEventListener('bms:delete', async (e) => {
-    if (window.__currentRole === 'admin') return;
+    if (isOperationsReadOnly()) return;
     if (!navigator.onLine) return;
     const { table, id, snapshot } = e.detail || {};  // snapshot = row 被刪前的快照 (caller 可傳)
     if (!table || !id) return;
@@ -674,7 +675,7 @@ function handleRealtimeChange(payload) {
             return;
         }
         // 本機正在等待上傳的修改優先，避免另一台裝置的舊 echo 蓋掉尚未同步內容。
-        if (window.__currentRole !== 'admin' && dirtyRows[t.src]?.has(id)) {
+        if (!isOperationsReadOnly() && dirtyRows[t.src]?.has(id)) {
             console.log(`[realtime] ${payload.eventType} ${t.key}/${id} 略過 (本機尚待上傳)`);
             return;
         }

@@ -13,6 +13,7 @@ import { pushToTenant, uploadPdfToStorage, uploadSignedFileToStorage, resolveSig
 import { buildPaymentNoticeMessage, previewRenewalFor } from '../utils/paymentNoticeMessage.js';
 import { findRenewalConfirmCandidates, confirmAndProcessRenewals } from '../utils/autoRenewalProcessor.js';
 import { filterContractsByMode } from '../utils/modeFilter.js';
+import { canHelperView, isHelper, isOperationsReadOnly } from '../utils/helperAccess.js';
 import { getMode } from '../utils/appMode.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
 import { rowAction, rowActionGroup } from '../utils/rowActions.js';
@@ -511,7 +512,7 @@ function contractProgressTimeline(c, lifecycle) {
         }
         const dateLabel = s.at ? `<div class="ctl-date">${fmtDate(s.at)}</div>` : '';
         return `
-            <div class="ctl-step ${stateCls}" ${window.__currentRole === 'admin' ? '' : `role="button" tabindex="0"
+            <div class="ctl-step ${stateCls}" ${isOperationsReadOnly() ? '' : `role="button" tabindex="0"
                  data-step-edit="${s.key}" data-contract-id="${esc(c.id)}" title="點擊手動編輯此步驟"`}>
                 <div class="ctl-circle">${iconSymbol}</div>
                 <div class="ctl-label">${s.label}</div>
@@ -1510,7 +1511,8 @@ function showChangeBedForm(contract) {
 }
 
 export function showContractDetails(id) {
-    const c = mockData.contracts.find(x => x.id === id);
+    if (!canHelperView('contracts', 'occupancy', 'unsettled', 'tenants', 'dashboard_rent_collection')) return;
+    const c = (isHelper() ? filterContractsByMode(mockData.contracts) : mockData.contracts).find(x => x.id === id);
     if (!c) return;
     const state = getContractLifecycle(c, TODAY_DATE);
     const days = daysUntilExpiry(c, TODAY_DATE);
@@ -1518,13 +1520,13 @@ export function showContractDetails(id) {
         title: `合約 ${c.id}`,
         topHtml: contractProgressTimeline(c, state),
         items: [
-            { label: '合約編號', value: `
+            { label: '合約編號', value: canHelperView('contracts') ? `
                 <button type="button" class="contract-management-link" data-action="goto-contract-management" data-contract-id="${escapeAttr(c.id)}" title="前往合約管理並定位這筆合約">
                     <span class="mono">${esc(c.id)}</span>
                     <span>前往合約管理</span>
                     <i class="ph ph-arrow-right" aria-hidden="true"></i>
                 </button>
-            ` },
+            ` : esc(c.id) },
             { label: '生命週期', value: lifecycleBadge(state) + (
                 state === 'pending_termination'
                     ? ` <span style="color: var(--text-muted); font-size: var(--text-sm);">預計 ${c.pendingTerminationDate} 退租, 床位到那天前仍顯示在住</span>`
@@ -1537,7 +1539,7 @@ export function showContractDetails(id) {
             { label: '起始日', value: c.startDate || '—' },
             { label: '到期日', value: c.endDate || '—' },
             { label: '簽署狀態', value: c.status },
-            { label: '租客簽署檔', value: (c.signedFileUrl && c.signedFileUrl !== 'MANUAL_MARKED')
+            { label: '租客簽署檔', value: !canHelperView('contracts') ? (c.signedFileUrl ? '已簽署' : '尚未收到') : (c.signedFileUrl && c.signedFileUrl !== 'MANUAL_MARKED')
                 ? `<button class="btn btn-outline" style="padding: 0.25rem 0.6rem; font-size: var(--text-xs); color: var(--color-success); border-color: var(--color-success);" onclick="window.openSignedContractByPath('${c.signedFileUrl.replace(/'/g, '\\\'')}')"><i class="ph-fill ph-check-square"></i> 已收到 — 點此檢視</button>`
                 : `<span style="color: var(--text-muted);">${c.signedFileUrl === 'MANUAL_MARKED' ? '已手動標記已簽署（未存檔）' : '尚未收到（租客可從 LINE 傳檔回來）'}</span> <button class="btn btn-outline" style="padding: 0.25rem 0.6rem; font-size: var(--text-xs); margin-left: 0.4rem;" onclick="window.uploadSignedContractFile('${c.id.replace(/'/g, '\\\'')}')"><i class="ph ph-upload-simple"></i> 上傳簽署檔</button>` },
             { label: '續自', value: c.parentContractId || '—' },
@@ -1545,6 +1547,7 @@ export function showContractDetails(id) {
             ...(c.snoozeUntil ? [{ label: '暫緩至', value: c.snoozeUntil }] : [])
         ],
         footerHtml: (() => {
+            if (isOperationsReadOnly()) return '<button class="btn btn-outline" data-action="close-detail" type="button">關閉</button>';
             const t = mockData.tenants.find(x => x.name === c.tenant && x.lineUserId);
             const hasLine = !!t?.lineUserId;
             const canChangeBed = state === 'active' || state === 'expiring_soon' || state === 'awaiting_decision';
@@ -1638,6 +1641,7 @@ export function showContractDetails(id) {
 
 // 手動編輯合約流程某一步 — 開小 modal 設「標記完成 (帶日期) / 取消標記」
 function editProgressStep(contractId, stepKey, onDone) {
+    if (isOperationsReadOnly()) return;
     const c = mockData.contracts.find(x => x.id === contractId);
     if (!c) return;
     const inv = getContractInvoice(c);
@@ -1828,6 +1832,7 @@ window.openSignedContractByPath = async (pathOrUrl) => {
 // 手動上傳簽署檔 — 租客超過 24h 才回傳 / 走 email / 紙本拍照 時, admin 自己把檔案存進來
 // 存進 contract-pdfs bucket (跟 webhook 自動流程同 bucket), signedFileUrl 指向真檔 + 標記已簽署
 function uploadSignedFile(id) {
+    if (isOperationsReadOnly()) return;
     const c = mockData.contracts.find(x => x.id === id);
     if (!c) return;
     const input = document.createElement('input');
@@ -1905,6 +1910,7 @@ async function downloadContractPdf(id) {
 
 // 產生 PDF → 上傳 Supabase Storage → 推到租客 LINE
 export async function sendContractToLine(id) {
+    if (isOperationsReadOnly()) return;
     const c = mockData.contracts.find(x => x.id === id);
     if (!c) return;
     // 同名租客可能有多筆 (歷史殘留 / LINE 綁定建的新 record) → 優先找已綁 LINE 的, fallback first match
@@ -2011,6 +2017,7 @@ function promptRenewalPaymentNotice(contract) {
 }
 
 export function confirmRenew(id) {
+    if (isOperationsReadOnly()) return;
     const c = mockData.contracts.find(x => x.id === id);
     if (!c) return;
     // 續租: 新合約起 = 舊到期日 (同一天交接, endDate=下期起算日 convention)
@@ -2089,6 +2096,7 @@ export function confirmRenew(id) {
 }
 
 export function confirmTerminate(id) {
+    if (isOperationsReadOnly()) return;
     const c = mockData.contracts.find(x => x.id === id);
     if (!c) return;
     // 計算影響範圍：剩下幾期未繳 invoice、原訂到期日剩幾天
@@ -2169,6 +2177,7 @@ export function confirmTerminate(id) {
 }
 
 export function confirmSnooze(id) {
+    if (isOperationsReadOnly()) return;
     const c = mockData.contracts.find(x => x.id === id);
     if (!c) return;
     openFormModal({
@@ -2554,6 +2563,7 @@ export function initContractActions(scope) {
     scope.querySelectorAll('.contract-action').forEach(btn => {
         btn.addEventListener('click', (e) => {
             const action = e.currentTarget.dataset.action;
+            if (isOperationsReadOnly() && !['view', 'view-signed', 'download'].includes(action)) return;
             const id = e.currentTarget.dataset.id;
             const c = mockData.contracts.find(x => x.id === id);
             if (!c) return;
@@ -2577,6 +2587,7 @@ export function initContractActions(scope) {
     });
 
     // === bundle 收款多選 + 綁定 modal ===
+    if (isOperationsReadOnly()) return;
     const bulkBar = scope.querySelector('#contracts-bulk-bar');
     const bulkCount = scope.querySelector('#contracts-bulk-count');
     const bulkHint = scope.querySelector('#contracts-bulk-hint');

@@ -3908,6 +3908,10 @@ body[data-role="helper"] .rp-verify-done[data-write] { display: none !important;
 /* 住房一覽 — 入住按鈕 + 退房 checkbox 隱藏 (helper 不能寫入這些) */
 body[data-role="helper"] .occ-checkin-btn,
 body[data-role="helper"] .occ-terminate-check { display: none !important; }
+body[data-role="helper"] :is(
+    [data-mn-action="checkin"], [data-action="upload-signed"], [onclick^="window.uploadSignedContractFile"],
+    #contracts-select-all, .contract-bundle-cb, #btn-bundle-contracts, .sync-indicator
+) { display: none !important; }
 
 /* Admin 營運檢視：保留篩選、日期、排序與明細。 */
 body[data-role="admin"] :is(
@@ -3915,7 +3919,7 @@ body[data-role="admin"] :is(
     [id^="btn-bulk-"], [id^="btn-export"], [id^="btn-gen-"], #btn-ask-renewal,
     #btn-confirm-renewals, #btn-bundle-contracts, #contracts-select-all, #check-all,
     .contract-bundle-cb, .unsettled-table .row-check, .occ-decision-btns, .occ-terminate-check,
-    [data-action="checkin-bed"], [data-action="edit-note"], [data-action="manage-rooms"],
+    [data-action="checkin-bed"], [data-mn-action="checkin"], [data-action="edit-note"], [data-action="manage-rooms"],
     [data-action="toggle-status"], [data-action="edit"], [data-action="edit-house"], [data-action="delete"],
     [data-action="edit-from-detail"], [data-action="start"], [data-action="complete"],
     [data-action="renew"], [data-action="terminate"], [data-action="snooze"],
@@ -3926,7 +3930,6 @@ body[data-role="admin"] :is(
     [data-action="download"], [onclick^="window.uploadSignedContractFile"], .search-bar, .notification-btn, .sync-indicator,
     .profile-action:not(.profile-action-danger), .mode-switcher
 ) { display: none !important; }
-/* 床位 / 租客 link / 備註 都還是可點 — 備註可編輯、床位/租客是 read-only 詳細視窗 */
 
 /* === 館務報帳 ==========================================================
    視覺語彙取自紙本單據：虛線、孔洞、藍墨。其餘沉靜地沿用 PMS token。 */
@@ -4220,6 +4223,89 @@ body[data-role="admin"] :is(
 .expense-amount-readback span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .expense-amount-readback output { color: var(--text-secondary); font-weight: 700; font-variant-numeric: tabular-nums; }
 .expense-amount-field.has-amount .expense-amount-readback output { color: var(--color-primary); }
+
+/* === 小幫手教戰手冊：頁內 PDF 閱讀區 ========================================= */
+body:not([data-role="helper"]) .helper-handbook-nav { display: none; }
+.helper-handbook {
+    padding: clamp(0.75rem, 2vw, 1.25rem);
+    overflow: hidden;
+}
+.helper-handbook-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.85rem 1.25rem;
+    margin-bottom: 0.85rem;
+}
+.helper-handbook-title { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.helper-handbook-title h2 { margin: 0; color: var(--text-main); font-size: var(--text-lg); line-height: 1.35; }
+.helper-handbook-title [data-handbook-meta] { color: var(--text-muted); font-size: var(--text-xs); }
+.helper-handbook-book {
+    display: grid;
+    place-items: center;
+    flex: 0 0 42px;
+    height: 42px;
+    border-radius: 3px 9px 9px 3px;
+    border-inline-start: 3px solid #df7b38;
+    background: #faebdb;
+    color: #9e4518;
+    font-size: 1.25rem;
+}
+.helper-handbook-tools,
+.helper-handbook-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.helper-handbook-tools { gap: 0.6rem; }
+.helper-handbook-tools[hidden],
+.helper-handbook-status[hidden],
+.helper-handbook-reader[hidden] { display: none; }
+.helper-handbook-tools select,
+.helper-handbook-pages .btn {
+    min-height: 44px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--text-main);
+}
+.helper-handbook-tools select {
+    padding: 0 0.45rem;
+    font: inherit;
+    font-size: 16px;
+}
+.helper-handbook-pages .btn { min-width: 44px; justify-content: center; padding: 0.45rem; }
+.helper-handbook :is(button, select, .helper-handbook-reader):focus-visible {
+    outline: 2px solid #9e4518;
+    outline-offset: 2px;
+}
+.helper-handbook-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+}
+.helper-handbook-reader {
+    overflow: auto;
+    max-height: 72vh;
+    padding: clamp(0.4rem, 1.5vw, 1rem);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+}
+.helper-handbook-sheet { width: 100%; }
+.helper-handbook-sheet canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-inline: auto;
+    background: white;
+    box-shadow: var(--shadow-sm);
+}
+@media (max-width: 530px) {
+    .helper-handbook-tools { width: 100%; justify-content: space-between; }
+    .helper-handbook-reader { max-height: 65vh; }
+}
 
 /* === 小幫手首頁：值班台 ==================================================== */
 .helper-home {

@@ -4,6 +4,7 @@ import { enhanceAmountInput } from './amountInput.js';
 import { escapeHtml, escapeAttr } from './escape.js';
 import { moneyAmount } from './moneyDisplay.js';
 import { openFormModal, showToast } from './ui.js';
+import { canHelperView, isHelper } from './helperAccess.js';
 
 async function uploadPaymentProof(file) {
     if (!file) return null;
@@ -21,6 +22,7 @@ async function uploadPaymentProof(file) {
 
 export function openRentPaymentReportForm(row, { onSaved } = {}) {
     if (!row?.id || Number(row.remaining) <= 0) return;
+    if (isHelper() && (!canHelperView('unsettled', 'dashboard_rent_collection') || !window.__helperBuildings?.includes(row.buildingId))) return;
     let proofFile = null;
     openFormModal({
         title: `回報住客已繳 · ${escapeHtml(row.tenant || '未填住客')}`,

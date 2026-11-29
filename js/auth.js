@@ -136,14 +136,14 @@ export async function getMyAllowedBuildings() {
 }
 
 // 取得當前登入者可看的頁面 keys 陣列 (小幫手頁面權限用) — 非 helper 不需理會
-// 回傳 string[]; 找不到 / 出錯 → []
+// 空陣列沿用舊帳號預設頁面；讀取失敗時回 null，避免誤開頁面。
 export async function getMyAllowedViews() {
     const { data, error } = await supabase.rpc('get_my_allowed_views');
     if (error) {
         console.error('[auth] getMyAllowedViews failed:', error);
-        return [];
+        return null;
     }
-    return Array.isArray(data) ? data : [];
+    return Array.isArray(data) ? data : null;
 }
 
 // 監聽 auth 狀態變更（其他分頁登入/登出時也會觸發）

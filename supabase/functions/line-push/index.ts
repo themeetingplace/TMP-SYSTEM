@@ -44,7 +44,7 @@ async function linePush(toUserId: string, messages: any[]) {
 }
 
 // audit: 加 JWT + admins 表查驗 (原本零授權, 任何拿到 anon key 的人都可推任意租客 LINE)
-async function requireAdmin(req: Request): Promise<{ ok: boolean; status?: number; reason?: string }> {
+async function requireOwner(req: Request): Promise<{ ok: boolean; status?: number; reason?: string }> {
     const auth = req.headers.get('Authorization') || '';
     const jwt = auth.replace(/^Bearer\s+/i, '').trim();
     if (!jwt) return { ok: false, status: 401, reason: 'Authorization Bearer JWT required' };
@@ -58,8 +58,7 @@ async function requireAdmin(req: Request): Promise<{ ok: boolean; status?: numbe
     // 用 service role client 查 admins 表 (繞 RLS)
     const { data: admin } = await supabase
         .from('admins').select('email,role').eq('email', email).maybeSingle();
-    if (!admin) return { ok: false, status: 403, reason: `${email} not in admins` };
-    if (admin.role === 'admin') return { ok: false, status: 403, reason: 'Admin is read-only' };
+    if (admin?.role !== 'owner') return { ok: false, status: 403, reason: 'Owner access required' };
     return { ok: true };
 }
 
@@ -72,7 +71,7 @@ serve(async (req) => {
     }
 
     // === Auth gate ===
-    const auth = await requireAdmin(req);
+    const auth = await requireOwner(req);
     if (!auth.ok) {
         return new Response(JSON.stringify({ ok: false, error: auth.reason || 'unauthorized' }), {
             status: auth.status || 401,

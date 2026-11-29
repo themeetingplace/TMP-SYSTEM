@@ -14,6 +14,7 @@ import { showPropertyDetails, showCheckinAssignmentForm } from './properties.js'
 import { showContractDetails, confirmTerminate, confirmRenew, confirmSnooze } from './contracts.js';
 import { emptyState } from '../utils/emptyState.js';
 import { buildRenderableOccupancyChains } from '../utils/occupancyContractChains.js';
+import { canHelperView, isOperationsReadOnly } from '../utils/helperAccess.js';
 
 const START_OFFSET = -1; // 顯示從上個月開始
 const END_OFFSET = 8;    // 最後顯示到「今天 + 8 個月」(e.g. 5月 → 顯示到隔年 1 月) — 每月自動向後滾
@@ -188,7 +189,7 @@ function renderContractRow(bed, chain, months, today, stripeClass, todayStr) {
     // 同名租客可能有多筆 (歷史殘留 / LINE 綁定建的新 record) → 優先抓有 lineUserId 的
     const tenantObj = mockData.tenants.find(t => t.name === latest.tenant && t.lineUserId)
                    || mockData.tenants.find(t => t.name === latest.tenant);
-    const tenantInner = tenantObj
+    const tenantInner = tenantObj && canHelperView('tenants')
         ? `<button class="occ-link" data-action="show-tenant" data-tenant-id="${tenantObj.id}" title="點擊看租客詳細資料">${latest.tenant}</button>`
         : latest.tenant;
 
@@ -222,7 +223,7 @@ function renderContractRow(bed, chain, months, today, stripeClass, todayStr) {
     const noteContent = tenantObj?.note
         ? `<span class="occ-note-clamp">${tenantObj.note}</span>`
         : `<span class="occ-note-empty">+ 編輯</span>`;
-    const noteCell = tenantObj
+    const noteCell = isOperationsReadOnly() ? (tenantObj?.note ? noteContent : '') : tenantObj
         ? `<button class="occ-note-btn" data-action="edit-note" data-tenant-id="${tenantObj.id}" title="${tenantObj.note ? tenantObj.note.replace(/"/g, '&quot;') : '點擊新增備註'}">${noteContent}</button>`
         : (isSnoozed ? `<span style="font-size: var(--text-2xs);">暫緩中</span>` : '');
 
@@ -631,6 +632,7 @@ export function initOccupancyActions(scope) {
         const target = e.target.closest('[data-action]');
         if (!target || !scope.contains(target)) return;
         const action = target.dataset.action;
+        if (isOperationsReadOnly() && !['show-bed', 'show-tenant', 'show-contract'].includes(action)) return;
         try {
             if (action === 'show-tenant') {
                 showTenantDetails(target.dataset.tenantId);
@@ -666,6 +668,7 @@ export function initOccupancyActions(scope) {
         const t = e.target.closest('[data-mn-action]');
         if (!t || !scope.contains(t)) return;
         const action = t.dataset.mnAction;
+        if (isOperationsReadOnly() && action === 'checkin') return;
         try {
             if (action === 'open-building') {
                 mobileNavState = { level: 'rooms', buildingId: t.dataset.id, room: null };

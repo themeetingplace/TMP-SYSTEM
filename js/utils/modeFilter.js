@@ -3,6 +3,7 @@
 import { mockData } from '../data.js';
 import { getMode } from './appMode.js';
 import { isReadOnlyAdmin } from './adminReadOnly.js';
+import { isHelper, isOperationsReadOnly } from './helperAccess.js';
 
 export function currentModeBuildingIdSet(mode = getMode()) {
     const targetMode = mode === 'managed' ? 'managed' : 'cohousing';
@@ -47,8 +48,9 @@ export function filterPropertiesByMode(properties, mode = getMode()) {
 
 export function filterContractsByMode(contracts, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
-    if (isReadOnlyAdmin()) {
-        return contracts.filter(c => ids.has(c.buildingId || uniqueBuildingByProperty(c)));
+    if (isOperationsReadOnly()) {
+        return contracts.filter(c => (!isHelper() || !c.contractType || c.contractType === 'cohousing')
+            && ids.has(c.buildingId || uniqueBuildingByProperty(c)));
     }
     // 統一邏輯: 優先用 buildingId (一致 source of truth)
     // 若 contract.buildingId 缺 (舊資料) → 退而靠 propertyName 反查 (給 cohousing 用)
@@ -66,9 +68,10 @@ export function filterContractsByMode(contracts, mode = getMode()) {
 
 export function filterInvoicesByMode(invoices, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
-    if (isReadOnlyAdmin()) {
+    if (isOperationsReadOnly()) {
         const contracts = new Map(mockData.contracts.map(c => [c.id, c]));
         return invoices.flatMap(inv => {
+            if (isHelper() && inv.direction !== 'in') return [];
             const contract = inv.contractId ? contracts.get(inv.contractId) : null;
             const buildingId = inv.buildingId || contract?.buildingId
                 || uniqueBuildingByProperty(inv) || (contract && uniqueBuildingByProperty(contract));
@@ -92,7 +95,7 @@ export function filterInvoicesByMode(invoices, mode = getMode()) {
 
 export function filterMaintenancesByMode(maintenances, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
-    if (isReadOnlyAdmin()) {
+    if (isOperationsReadOnly()) {
         return maintenances.filter(m => {
             if (m.buildingId) return ids.has(m.buildingId);
             const named = mockData.buildings.filter(b => b.name === m.propertyName);
@@ -131,7 +134,7 @@ export function filterMaintenancesByMode(maintenances, mode = getMode()) {
 
 export function filterTenantsByMode(tenants, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
-    if (isReadOnlyAdmin()) {
+    if (isOperationsReadOnly()) {
         const latestByTenant = new Map();
         for (const c of mockData.contracts) {
             const latest = latestByTenant.get(c.tenant);

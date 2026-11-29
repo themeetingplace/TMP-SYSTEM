@@ -2,7 +2,7 @@
 import { openFormModal, openConfirm, openDetailModal, openModal, showToast, refreshView } from '../utils/ui.js';
 import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
 import { filterContractsByMode, filterTenantsByMode } from '../utils/modeFilter.js';
-import { isReadOnlyAdmin } from '../utils/adminReadOnly.js';
+import { canHelperView, isHelper, isOperationsReadOnly } from '../utils/helperAccess.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
 import { rowAction, rowActionGroup } from '../utils/rowActions.js';
 import { entityCard } from '../utils/entityCard.js';
@@ -212,6 +212,7 @@ export function renderTenants() {
 }
 
 export function showTenantForm(tenant = null, { onCreated } = {}) {
+    if (isOperationsReadOnly()) return;
     const isEdit = !!tenant;
     const propertyOptions = [
         { value: '', label: '— 無 —' },
@@ -249,12 +250,14 @@ export function showTenantForm(tenant = null, { onCreated } = {}) {
 }
 
 export function showTenantDetails(id) {
-    const t = mockData.tenants.find(x => x.id === id);
+    if (!canHelperView('tenants')) return;
+    const t = (isHelper() ? filterTenantsByMode(mockData.tenants) : mockData.tenants).find(x => x.id === id);
     if (!t) return;
+    const canEdit = !isOperationsReadOnly();
     const statusClass = t.status === '居住中' ? 'success' : t.status === '待入住' ? 'warning' : 'info';
 
     // 入住紀錄 — 該租客所有合約（含 active / renewed / terminated），按起始日新→舊
-    const visibleContracts = isReadOnlyAdmin()
+    const visibleContracts = isOperationsReadOnly()
         ? filterContractsByMode(mockData.contracts)
         : mockData.contracts;
     const allContracts = visibleContracts
@@ -388,9 +391,9 @@ export function showTenantDetails(id) {
             { label: 'LINE 綁定', value: (t.lineUserId
                 ? `<span class="status-badge success"><i class="ph-fill ph-check-circle"></i> 已綁定</span>${t.lineDisplayName ? ` · ${t.lineDisplayName}` : ''}`
                 : '<span style="color: var(--text-muted)">未綁定</span>')
-                + ` <button class="btn btn-outline" style="margin-left: 0.5rem; padding: 0.25rem 0.55rem; font-size: var(--text-xs);" data-action="merge-line" data-id="${t.id}"><i class="ph ph-link"></i> 合併其他 LINE 綁定紀錄</button>`
-                + (t.lineUserId ? ` <button class="btn btn-outline" style="margin-left: 0.35rem; padding: 0.25rem 0.55rem; font-size: var(--text-xs); color: var(--color-danger); border-color: var(--color-danger);" data-action="unbind-line" data-id="${t.id}"><i class="ph ph-link-break"></i> 解除綁定</button>` : '') },
-            { label: '身分證 (浮水印)', value: idCardHtml },
+                + (canEdit ? ` <button class="btn btn-outline" data-action="merge-line"><i class="ph ph-link"></i> 合併其他 LINE 綁定紀錄</button>` : '')
+                + (canEdit && t.lineUserId ? ` <button class="btn btn-outline" data-action="unbind-line"><i class="ph ph-link-break"></i> 解除綁定</button>` : '') },
+            ...(isHelper() ? [] : [{ label: '身分證 (浮水印)', value: idCardHtml }]),
             { label: '備註', value: t.note
                 ? `<span style="white-space: pre-wrap; color: var(--text-main);">${t.note.replace(/</g, '&lt;')}</span>`
                 : '<span style="color: var(--text-muted)">無</span>' }
@@ -435,6 +438,7 @@ export function showTenantDetails(id) {
 
 // 解除 LINE 綁定 — 只清掉這筆租客的 LINE 欄位, 不刪租客 (綁錯人時手動拆開, 讓對的人重新綁)
 function confirmUnbindLine(tenantId, closeDetail) {
+    if (isOperationsReadOnly()) return;
     const t = mockData.tenants.find(x => x.id === tenantId);
     if (!t || !t.lineUserId) return;
     openConfirm({
@@ -453,6 +457,7 @@ function confirmUnbindLine(tenantId, closeDetail) {
 
 // 合併 picker: 列出所有已綁 LINE 的租客 (可能重複紀錄), 挑一個把其 LINE 綁定轉移到當前 tenant
 function showLineMergePicker(targetTenantId) {
+    if (isOperationsReadOnly()) return;
     const target = mockData.tenants.find(t => t.id === targetTenantId);
     if (!target) return;
 
@@ -657,6 +662,7 @@ async function watermarkAdminIdCard(file) {
 }
 
 async function uploadTenantIdCard(tenant, side, file) {
+    if (isOperationsReadOnly()) return;
     if (!tenant || !['front', 'back'].includes(side)) return;
     const sideLabel = side === 'front' ? '正面' : '反面';
     try {
@@ -783,6 +789,7 @@ function showMergeFieldChooser(target, source, onConfirm) {
 // 「編輯備註」focused modal — 點租客名字打開
 // 只能改備註，其他欄位都不能動 (要改其他資料請走完整租客 form)
 export function showTenantNoteEditor(tenantId) {
+    if (isOperationsReadOnly()) return;
     const t = mockData.tenants.find(x => x.id === tenantId);
     if (!t) return;
 
@@ -898,6 +905,7 @@ export function initTenantActions(scope) {
     scope.querySelectorAll('.tenant-action').forEach(btn => {
         btn.addEventListener('click', (e) => {
             const action = e.currentTarget.dataset.action;
+            if (isOperationsReadOnly() && action !== 'view') return;
             const id = e.currentTarget.dataset.id;
             const tenant = mockData.tenants.find(t => t.id === id);
             if (!tenant) return;

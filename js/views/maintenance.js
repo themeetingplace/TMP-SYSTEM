@@ -7,6 +7,7 @@ import { moneyAmount } from '../utils/moneyDisplay.js';
 import { rowActions, rowActionGroup } from '../utils/rowActions.js';
 import { entityCard } from '../utils/entityCard.js';
 import { emptyState } from '../utils/emptyState.js';
+import { canHelperView, isHelper, isOperationsReadOnly } from '../utils/helperAccess.js';
 
 const MAINTENANCE_STATUSES = ['待處理', '進行中', '已完成'];
 const TODAY = new Date().toISOString().split('T')[0];
@@ -30,13 +31,14 @@ export function renderMaintenance() {
         // 位置顯示: 有床位用床位, 沒有(公共空間報修)退回館別名
         const locationLabel = m.propertyName || mockData.buildings.find(b => b.id === m.buildingId)?.name || '';
 
-        const actionsHtml = rowActionGroup(rowActions([
+        const actions = [
             m.status === '待處理' ? { action: 'start', icon: 'ph-play', title: '開始處理', label: '開始', variant: 'primary', className: 'maintenance-action' } : null,
             m.status === '進行中' ? { action: 'complete', icon: 'ph-check', title: '完成維修', label: '完成', variant: 'success', className: 'maintenance-action' } : null,
             { action: 'view', icon: 'ph-eye', title: '查看記錄', label: '檢視', className: 'maintenance-action' },
             { action: 'edit', icon: 'ph-pencil', title: '編輯維修', label: '編輯', className: 'maintenance-action' },
             { action: 'delete', icon: 'ph-trash', title: '刪除', label: '刪除', variant: 'danger', className: 'maintenance-action' }
-        ], m.id));
+        ];
+        const actionsHtml = rowActionGroup(rowActions(isOperationsReadOnly() ? actions.filter(a => a?.action === 'view') : actions, m.id));
 
         const statusBadge = `<span class="status-badge ${statusClass}">${esc(m.status)}</span>`;
         const urgency = days >= 7 ? { label: `逾期 ${days} 天`, type: 'danger' }
@@ -222,7 +224,8 @@ function showMaintenanceForm(item = null) {
 }
 
 export function showMaintenanceDetails(id) {
-    const m = mockData.maintenances.find(x => x.id === id);
+    if (!canHelperView('maintenance')) return;
+    const m = (isHelper() ? filterMaintenancesByMode(mockData.maintenances) : mockData.maintenances).find(x => x.id === id);
     if (!m) return;
     const statusClass = m.status === '待處理' ? 'danger' : m.status === '進行中' ? 'warning' : 'success';
     openDetailModal({
@@ -297,10 +300,11 @@ function confirmDelete(id) {
 }
 
 export function initMaintenanceActions(scope) {
-    scope.querySelector('#btn-new-maintenance')?.addEventListener('click', () => showMaintenanceForm());
+    if (!isOperationsReadOnly()) scope.querySelector('#btn-new-maintenance')?.addEventListener('click', () => showMaintenanceForm());
     scope.querySelectorAll('.maintenance-action').forEach(btn => {
         btn.addEventListener('click', (e) => {
             const action = e.currentTarget.dataset.action;
+            if (isOperationsReadOnly() && action !== 'view') return;
             const id = e.currentTarget.dataset.id;
             const m = mockData.maintenances.find(x => x.id === id);
             if (!m) return;

@@ -13,6 +13,7 @@ import { showContractDetails } from '../views/contracts.js';
 import { showTenantDetails } from '../views/tenants.js';
 import { showPropertyDetails } from '../views/properties.js';
 import { showMaintenanceDetails } from '../views/maintenance.js';
+import { canHelperView, isHelper } from './helperAccess.js';
 
 const TYPE_TO_HASH = {
     property:    'properties',
@@ -21,11 +22,12 @@ const TYPE_TO_HASH = {
     invoice:     'finance',
     maintenance: 'maintenance',
 };
+const HELPER_ENTITY_VIEW = { property: 'occupancy', tenant: 'tenants', contract: 'contracts', invoice: 'unsettled', maintenance: 'maintenance' };
 
 export async function openEntity(type, id) {
     if (!type || !id) return;
-    const targetHash = TYPE_TO_HASH[type];
-    if (!targetHash) return;
+    const targetHash = type === 'invoice' && isHelper() ? 'unsettled' : TYPE_TO_HASH[type];
+    if (!targetHash || !canHelperView(HELPER_ENTITY_VIEW[type])) return;
     const currentHash = (window.location.hash.replace(/^#/, '') || 'dashboard');
 
     // 不在目標頁 → 先換頁，等 view 渲染完才開 modal
@@ -33,6 +35,7 @@ export async function openEntity(type, id) {
         window.location.hash = targetHash;
         // 等 handleRoute 完成 (典型 60-150ms)
         await new Promise(r => setTimeout(r, 180));
+        if (window.location.hash !== `#${targetHash}`) return;
     }
 
     try {
@@ -53,7 +56,7 @@ export async function openEntity(type, id) {
 // 與 openEntity('contract') 不同：這裡不再打開詳情 modal，而是清除舊篩選、
 // 搜尋合約編號並高亮該列，讓「LINE 寄合約」等列表操作可以直接使用。
 export async function focusContractInManagement(id) {
-    if (!id) return;
+    if (!id || !canHelperView('contracts')) return;
     const currentHash = window.location.hash.replace(/^#/, '').split('/')[0] || 'dashboard';
     if (currentHash !== 'contracts') {
         window.location.hash = 'contracts';
