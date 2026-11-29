@@ -1,7 +1,7 @@
 ﻿// 收支分析 — 從原 帳務管理 拆出來的「各館/群組收支」+「本月分類分析(交叉表)」
 // 跟 finance.js 共用 financeState.viewMonth (切月份會同步)
 
-import { mockData, invoiceMonth, shiftMonth, currentMonth, formatMonthLabel, isSettled, getSortedBuildings, invoiceActualAmount as actualAmount } from '../data.js';
+import { mockData, invoiceMonth, shiftMonth, currentMonth, formatMonthLabel, isRecordedInvoice, getSortedBuildings, invoiceActualAmount as actualAmount } from '../data.js';
 import { refreshView } from '../utils/ui.js';
 import { financeState } from './finance-state.js';
 import { exportAnalysisReport } from './analysis-export.js';
@@ -20,7 +20,7 @@ const pct = v => `${(v * 100).toFixed(1)}%`;
 
 export function renderAnalysis() {
     const { viewMonth, viewGrouping } = financeState;
-    const monthInvoices = mockData.invoices.filter(inv => isSettled(inv) && invoiceMonth(inv) === viewMonth);
+    const monthInvoices = mockData.invoices.filter(inv => isRecordedInvoice(inv) && invoiceMonth(inv) === viewMonth);
     const summary = computeAgg(monthInvoices);
 
     const activeBuildings = getSortedBuildings({ activeOnly: true });
@@ -82,7 +82,7 @@ export function renderAnalysis() {
     };
 
     const matrixHtml = monthInvoices.length === 0
-        ? '<div style="text-align: center; padding: 2rem; color: var(--text-muted);">本月尚無已結帳目</div>'
+        ? '<div style="text-align: center; padding: 2rem; color: var(--text-muted);">本月尚無已入帳目</div>'
         : `
         <div class="matrix-wrap">
             <table class="matrix-table">
@@ -130,7 +130,7 @@ export function renderAnalysis() {
                         <td class="m-type">毛利率</td>
                         ${matrixCols.map(b => {
                             const i = colSum('in', b.id);
-                            const lr = monthInvoices.filter(x => x.direction === 'out' && x.type === '房東租金' && x.buildingId === b.id).reduce((s, x) => s + (x.amount || 0), 0);
+                            const lr = monthInvoices.filter(x => x.direction === 'out' && x.type === '房東租金' && x.buildingId === b.id).reduce((s, x) => s + actualAmount(x), 0);
                             const gm = i > 0 ? (i - lr) / i : 0;
                             return `<td style="color: ${gm >= 0 ? 'var(--text-muted)' : 'var(--color-danger)'}; font-size: var(--text-sm);">${i > 0 ? pct(gm) : '—'}</td>`;
                         }).join('')}

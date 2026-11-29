@@ -3,7 +3,7 @@
 // 流程：點 BMS「📄 匯出 PDF」→ 開新分頁顯示報告 → 點上方「列印」→ 瀏覽器存 PDF
 // CJK 字體用系統字 (Noto Sans TC / 微軟正黑)；A4 portrait
 
-import { mockData, activeContractFor, isSettled, invoiceMonth, formatMonthLabel } from '../data.js';
+import { mockData, activeContractFor, isRecordedInvoice, invoiceMonth, formatMonthLabel, invoiceActualAmount } from '../data.js';
 
 function esc(s) { return String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 function fmtMoney(n) { return (n || 0).toLocaleString(); }
@@ -31,16 +31,14 @@ function gatherReportData(building, ym) {
     const vacant = totalBeds - rented;
     const occRate = totalBeds ? rented / totalBeds : 0;
 
-    // 收入：該館 該月已繳清 房租
+    // 收入：該館該月實際入帳
     const incomeInvoices = mockData.invoices.filter(inv =>
         inv.buildingId === building.id &&
         inv.direction === 'in' &&
-        isSettled(inv) &&
+        isRecordedInvoice(inv) &&
         invoiceMonth(inv) === ym
     );
-    // 實收金額 — 用 paidAmount，跟 BMS 內部報表對齊
-    const actualAmt = (i) => i.paidAmount != null && i.paidAmount > 0 ? i.paidAmount : (i.amount || 0);
-    const actualIncome = incomeInvoices.reduce((s, i) => s + actualAmt(i), 0);
+    const actualIncome = incomeInvoices.reduce((s, i) => s + invoiceActualAmount(i), 0);
     const potentialIncome = tenantRows
         .filter(r => r.tenant)
         .reduce((s, r) => s + (r.tenant.amount || 0), 0);
@@ -49,14 +47,14 @@ function gatherReportData(building, ym) {
     const expenseInvoices = mockData.invoices.filter(inv =>
         inv.buildingId === building.id &&
         inv.direction === 'out' &&
-        isSettled(inv) &&
+        isRecordedInvoice(inv) &&
         invoiceMonth(inv) === ym
     );
     const byType = {};
     expenseInvoices.forEach(inv => {
-        byType[inv.type] = (byType[inv.type] || 0) + actualAmt(inv);
+        byType[inv.type] = (byType[inv.type] || 0) + invoiceActualAmount(inv);
     });
-    const expenseTotal = expenseInvoices.reduce((s, i) => s + actualAmt(i), 0);
+    const expenseTotal = expenseInvoices.reduce((s, i) => s + invoiceActualAmount(i), 0);
 
     // 本月入退住
     const monthStart = ym + '-01';

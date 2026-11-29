@@ -1,5 +1,5 @@
 ﻿// 財務分析 PDF 匯出 — 用區間 (不是單月)，含 4 KPI + 各館 P&L 對比 + 支出 Pareto + 分類交叉表
-import { mockData, isSettled, getSortedBuildings, invoiceActualAmount as actualAmount } from '../data.js';
+import { mockData, isRecordedInvoice, getSortedBuildings, invoiceActualAmount as actualAmount } from '../data.js';
 
 function esc(s) { return String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 function fmtMoney(n) { return (n || 0).toLocaleString(); }
@@ -12,8 +12,8 @@ function invoiceInRange(inv, range) {
     return date >= range.start && date <= range.end;
 }
 
-function settledInRange(range) {
-    return mockData.invoices.filter(i => isSettled(i) && invoiceInRange(i, range));
+function recordedInRange(range) {
+    return mockData.invoices.filter(i => isRecordedInvoice(i) && invoiceInRange(i, range));
 }
 
 // 房東租金 fuzzy match (跟畫面一致)
@@ -57,7 +57,7 @@ function computeExpensePareto(invoices) {
 function buildAnalysisReportHtml(range, buildingId = null) {
     const today = new Date().toISOString().slice(0, 10);
     const periodLabel = `${fmtDate(range.start)} ~ ${fmtDate(range.end)}`;
-    const allInRange = settledInRange(range);
+    const allInRange = recordedInRange(range);
     const activeBuildings = getSortedBuildings({ activeOnly: true });
 
     // 單館模式 → 只算這館的 invoice
@@ -125,7 +125,7 @@ function buildAnalysisReportHtml(range, buildingId = null) {
     };
 
     const matrixHtml = rangeInvoices.length === 0
-        ? '<div class="empty-block">區間內尚無已結帳目</div>'
+        ? '<div class="empty-block">區間內尚無已入帳目</div>'
         : `<table class="matrix">
             <thead>
                 <tr>
@@ -257,7 +257,7 @@ function buildAnalysisReportHtml(range, buildingId = null) {
 <div class="report-page">
     <header class="report-header">
         <h1>聚空間 · ${esc(reportTitle)}</h1>
-        <div class="meta">區間 ${esc(periodLabel)} · 製表 ${today} · 共 ${rangeInvoices.length} 筆已結帳目</div>
+        <div class="meta">區間 ${esc(periodLabel)} · 製表 ${today} · 共 ${rangeInvoices.length} 筆已入帳目</div>
     </header>
 
     <section>

@@ -1,7 +1,7 @@
-﻿// 總收支表 — 只顯示「已結帳目」的條目清單
+﻿// 總收支表 — 顯示實際入帳的收支，含部分付款
 // 各館分析 / 交叉表 → 移到「收支分析」分頁
 // 待結帳款 → 「待結帳款」分頁
-import { mockData, store, invoiceMonth, shiftMonth, currentMonth, formatMonthLabel, isSettled, getSortedBuildings, invoiceActualAmount as actualAmount, formatDiscountReason, leaseEndISO, isPreCutoff, FINANCE_CUTOFF_DATE } from '../data.js';
+import { mockData, store, invoiceMonth, shiftMonth, currentMonth, formatMonthLabel, isRecordedInvoice, isUnsettled, getSortedBuildings, invoiceActualAmount as actualAmount, formatDiscountReason, leaseEndISO, isPreCutoff, FINANCE_CUTOFF_DATE } from '../data.js';
 import { initAdjustmentsWidget } from '../utils/adjustmentsWidget.js';
 import { renderFinanceSubTabs } from '../utils/financeSubTabs.js';
 import { openFormModal, openConfirm, openDetailModal, showToast, showUndoToast, refreshView, initFinalReceivable } from '../utils/ui.js';
@@ -42,8 +42,7 @@ function plusDays(dateStr, days) {
 }
 
 // 聚合多筆 invoices 成 { inAll, outAll, landlordRent, net, grossMargin, netMargin }
-// 用「實收金額」(paidAmount) 計算，無 paidAmount 的舊資料退回 amount
-// actualAmount 從 data.js import (P1-13 抽共用)
+// 實收／實付的口徑與 PDF 相同。
 function computeAgg(invoices) {
     const inAll = invoices.filter(i => i.direction === 'in').reduce((s, i) => s + actualAmount(i), 0);
     const outAll = invoices.filter(i => i.direction === 'out').reduce((s, i) => s + actualAmount(i), 0);
@@ -79,14 +78,14 @@ export function renderFinance() {
             case 'building': return buildingName(inv.buildingId);
             case 'type':     return inv.type || '';
             case 'item':     return inv.tenant || inv.contractId || '';
-            case 'amount':   return inv.direction === 'out' ? -(inv.amount || 0) : (inv.amount || 0);
+            case 'amount':   return inv.direction === 'out' ? -actualAmount(inv) : actualAmount(inv);
             case 'note':     return inv.note || '';
             default:         return '';
         }
     };
     const monthInvoices = filterInvoicesByMode(mockData.invoices)
         .filter(inv => !isPreCutoff(inv))  // 起算自 FINANCE_CUTOFF_DATE, pre-cutoff 不算
-        .filter(inv => isSettled(inv) && invoiceMonth(inv) === financeState.viewMonth)
+        .filter(inv => isRecordedInvoice(inv) && invoiceMonth(inv) === financeState.viewMonth)
         .sort((a, b) => {
             const va = getSortVal(a), vb = getSortVal(b);
             let cmp = 0;
@@ -136,9 +135,11 @@ export function renderFinance() {
             ? `<div style="font-size: var(--text-2xs); color: var(--text-muted);">${inv.propertyName.replace('聚空間 - ', '')}</div>`
             : '';
         const searchText = [inv.id, inv.propertyName || '', inv.tenant || '', inv.type, areaAttr, inv.note || '', inv.contractId || '', inv.paymentMethod || ''].join(' ').toLowerCase();
-        const amountSign = inv.direction === 'out' ? '-' : '+';
-        const amountColor = inv.direction === 'out' ? 'var(--color-danger)' : 'var(--color-success)';
         const shown = actualAmount(inv);
+        const partialLabel = shown > 0 && isUnsettled(inv)
+            ? (inv.direction === 'out' ? '部分已付' : '部分已收')
+            : '';
+        const partialBadge = partialLabel ? `<span class="status-badge warning">${partialLabel}</span>` : '';
         // discount > 0 = 折扣 (顯 -$X 紅減)；discount < 0 = 加收 (顯 +$X 黃加)
         const hasAdjustment = inv.discount != null && Number(inv.discount) !== 0;
         const isAddOn = Number(inv.discount) < 0;
@@ -191,6 +192,7 @@ export function renderFinance() {
                 <td>${itemText}${periodText || propertyText}</td>
                 <td style="text-align: right;">
                     <div style="font-weight: 700;">${moneyAmount(shown, { sign: inv.direction === 'out' ? 'out' : 'in' })}</div>
+                    ${partialBadge}
                     ${hasAdjustment ? `<div style="font-size: var(--text-2xs); color: var(--text-muted);">原價 ${moneyAmount(inv.amount || 0)}</div>` : ''}
                 </td>
                 <td style="text-align: right;">${discountCell}</td>
@@ -218,7 +220,7 @@ export function renderFinance() {
                             </div>
                             <div class="c-hero-side">
                                 <div class="c-hero-amt ${heroAmtClass}">${moneyAmount(shown, { sign: inv.direction === 'out' ? 'out' : 'in' })}</div>
-                                ${directionBadge}
+                                ${partialBadge || directionBadge}
                             </div>
                         </div>
                         <div class="c-divider"></div>
@@ -291,13 +293,13 @@ export function renderFinance() {
         <!-- 帳目明細 -->
         <div class="card">
             <div class="finance-toolbar">
-                <h2 class="card-title finance-toolbar__title"><i class="ph ph-receipt"></i> 已結帳目</h2>
+                <h2 class="card-title finance-toolbar__title"><i class="ph ph-receipt"></i> 已入帳目</h2>
                 <div class="finance-toolbar__actions">
                     <div class="search-bar finance-toolbar__search">
                         <i class="ph ph-magnifying-glass"></i>
                         <input type="text" placeholder="搜尋帳單編號 / 對象 / 備註..." style="font-size: var(--text-base);">
                     </div>
-                    <button class="btn btn-outline" id="btn-export-pdf" title="匯出當月已結帳目為 PDF">
+                    <button class="btn btn-outline" id="btn-export-pdf" title="匯出當月已入帳目為 PDF">
                         <i class="ph ph-file-pdf"></i> 匯出 PDF
                     </button>
                     <button class="btn btn-outline" id="btn-new-expense">
@@ -344,7 +346,7 @@ export function renderFinance() {
                         ${sortHeader('備註', 'note')}
                         <th>操作</th>
                     </tr></thead>
-                    <tbody>${tableRows || emptyState({ mode: 'table-row', colspan: 9, icon: 'ph-coin', title: `${formatMonthLabel(financeState.viewMonth)} 尚無已結帳目`, hint: '未結租金請至「房租查帳」頁追蹤' })}</tbody>
+                    <tbody>${tableRows || emptyState({ mode: 'table-row', colspan: 9, icon: 'ph-coin', title: `${formatMonthLabel(financeState.viewMonth)} 尚無已入帳目`, hint: '待收租金請至「房租查帳」追蹤' })}</tbody>
                 </table>
             </div>
 
@@ -395,14 +397,17 @@ function showInvoiceForm(invoice = null, defaultDirection = 'in') {
     const paymentMethodOptions = (mockData.paymentMethods || []).map(p => ({ value: p.name, label: p.name }));
     const defaultPaymentMethod = paymentMethodOptions[0]?.value || '匯款';
 
+    const partialExpense = isExpense && invoice && isUnsettled(invoice);
+    const paymentDate = invoice?.paidDate || invoice?.dueDate || TODAY;
     const fields = isExpense
         ? [
             { name: 'buildingId', label: '館別', type: 'select', required: true, options: buildingOptions },
             { name: 'type', label: '項目', type: 'select', required: true, options: typeOptions },
             { name: 'contractId', label: '對應合約 (可選)', type: 'select', options: contractOptions, hint: '只屬於某合約的支出才需要綁；整館共用支出留空', span: 2, searchable: true, placeholder: '選擇合約或留空...' },
-            { name: 'amount', label: '本次支出金額', type: 'number', required: true, span: 2, hint: '請輸入這筆帳務的實付總額' },
+            { name: 'amount', label: partialExpense ? '應付原額' : '本次支出金額', type: 'number', required: true, span: 2, hint: partialExpense ? '' : '請輸入這筆帳務的實付總額' },
+            ...(partialExpense ? [{ name: 'paidAmount', label: '已付金額', type: 'number', required: true }] : []),
             { name: 'paymentMethod', label: '付款方式', type: 'select', options: paymentMethodOptions, value: invoice?.paymentMethod ?? defaultPaymentMethod },
-            { name: 'paidDate', label: '付款日', type: 'date', required: true, value: TODAY },
+            { name: 'paidDate', label: '付款日', type: 'date', required: true, value: paymentDate },
             { name: 'note', label: '備註', type: 'textarea', span: 2, rows: 2 }
           ]
         : [
@@ -416,7 +421,7 @@ function showInvoiceForm(invoice = null, defaultDirection = 'in') {
             { name: 'periodStart', label: '租期起', type: 'date' },
             { name: 'periodEnd', label: '租期止', type: 'date' },
             { name: '__sep_payment', type: 'section', label: '' },
-            { name: 'paidDate', label: '入帳日', type: 'date', required: true, value: TODAY },
+            { name: 'paidDate', label: '入帳日', type: 'date', required: true, value: paymentDate },
             { name: 'type', label: '項目', type: 'select', required: true, options: typeOptions, value: invoice?.type ?? '房租' },
             { name: 'amount', label: '租金金額', type: 'number', required: true, span: 2 },
             // 折扣 / 加收 widget
@@ -435,10 +440,10 @@ function showInvoiceForm(invoice = null, defaultDirection = 'in') {
             : (isExpense ? '新增支出' : '新增收入'),
         maxWidth: 700,
         fields,
-        values: invoice ?? {},
+        values: isEdit ? { ...invoice, paidDate: paymentDate } : {},
         submitLabel: isEdit ? '儲存變更' : '建立',
         onFormMount: (form) => {
-            if (isExpense) {
+            if (isExpense && !partialExpense) {
                 enhanceAmountInput(form, {
                     readbackLabel: '這筆將記入的支出'
                 });
@@ -707,7 +712,7 @@ function showInvoiceForm(invoice = null, defaultDirection = 'in') {
                 ...cleanValues,
                 direction,
                 status,
-                dueDate: values.paidDate,
+                dueDate: invoice?.contractId || partialExpense ? (invoice.dueDate || values.paidDate) : values.paidDate,
                 discount,
                 paidAmount,
                 paymentMethod: values.paymentMethod || defaultPaymentMethod
@@ -734,13 +739,17 @@ function showInvoiceDetails(id) {
         { label: '物件', value: inv.propertyName || '（整館共用）' },
         { label: inv.direction === 'in' ? '租客' : '對應合約', value: inv.direction === 'in' ? (inv.tenant || '—') : (inv.contractId || '—') },
         { label: '項目', value: inv.type },
-        { label: '金額', value: `$${(inv.amount || 0).toLocaleString()}` },
-        { label: '入帳/付款日', value: inv.paidDate || '—' }
+        { label: inv.direction === 'in' ? '實收金額' : '實付金額', value: moneyAmount(actualAmount(inv)) },
+        { label: '入帳/付款日', value: inv.paidDate || inv.dueDate || '—' }
     ];
+    if (isUnsettled(inv)) {
+        const due = (Number(inv.amount) || 0) - (Number(inv.discount) || 0);
+        items.push({ label: '待入帳金額', value: moneyAmount(Math.max(0, due - actualAmount(inv))) });
+    }
     if (inv.direction === 'in') {
         items.push({ label: '租期', value: inv.periodStart && inv.periodEnd ? `${inv.periodStart} ~ ${inv.periodEnd}` : '—' });
     }
-    items.push({ label: '狀態', value: `<span class="status-badge success">${inv.status}</span>` });
+    items.push({ label: '狀態', value: `<span class="status-badge ${isUnsettled(inv) ? 'warning' : 'success'}">${inv.status}</span>` });
     items.push({ label: '備註', value: inv.note || '—' });
     openDetailModal({ title: `帳單 ${inv.id}`, items });
 }

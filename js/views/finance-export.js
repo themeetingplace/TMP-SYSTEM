@@ -2,7 +2,8 @@
 //
 // 流程：點 BMS「📄 匯出 PDF」→ 開新分頁顯示報告 → 點上方「列印」→ 瀏覽器存 PDF
 
-import { mockData, isSettled, invoiceMonth, formatMonthLabel, invoiceActualAmount as actualAmount, formatDiscountReason, isPreCutoff } from '../data.js';
+import { mockData, isRecordedInvoice, invoiceMonth, formatMonthLabel, invoiceActualAmount as actualAmount, formatDiscountReason, isPreCutoff } from '../data.js';
+import { filterInvoicesByMode } from '../utils/modeFilter.js';
 
 function esc(s) { return String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 function fmtMoney(n) { return (n || 0).toLocaleString(); }
@@ -14,9 +15,9 @@ export function buildFinanceReportHtml(ym) {
     const today = new Date().toISOString().slice(0, 10);
     const periodLabel = formatMonthLabel(ym);
 
-    const invoices = mockData.invoices
+    const invoices = filterInvoicesByMode(mockData.invoices)
         .filter(inv => !isPreCutoff(inv))  // pre-cutoff 不算進 PDF 匯出
-        .filter(inv => isSettled(inv) && invoiceMonth(inv) === ym)
+        .filter(inv => isRecordedInvoice(inv) && invoiceMonth(inv) === ym)
         .sort((a, b) => {
             // 日期升冪 (1 號最早, 月底最晚) — 用戶慣例: 從月初翻到月底
             const da = a.paidDate || a.dueDate || '';
@@ -69,7 +70,7 @@ export function buildFinanceReportHtml(ym) {
     }).join('');
 
     const emptyRow = invoices.length === 0
-        ? `<tr><td colspan="7" style="text-align: center; padding: 2rem; color: #6b7280;">${esc(periodLabel)} 尚無已結帳目</td></tr>`
+        ? `<tr><td colspan="7" style="text-align: center; padding: 2rem; color: #6b7280;">${esc(periodLabel)} 尚無已入帳目</td></tr>`
         : '';
 
     return `<!DOCTYPE html>
@@ -250,7 +251,7 @@ export function buildFinanceReportHtml(ym) {
 <div class="report-page">
     <header class="report-header">
         <h1>聚空間 · ${esc(periodLabel)} 總收支表</h1>
-        <div class="meta">製表 ${today} · 共 ${invoices.length} 筆已結帳目</div>
+        <div class="meta">製表 ${today} · 共 ${invoices.length} 筆已入帳目</div>
     </header>
 
     <div class="kpi-grid">

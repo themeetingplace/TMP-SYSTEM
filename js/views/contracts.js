@@ -1354,6 +1354,7 @@ function showContractForm(contract, opts = {}) {
             payload.terminatedDate = terminating ? (contract.terminatedDate || new Date().toISOString().slice(0, 10)) : null;
             if (terminating) payload.pendingTerminationDate = null;
 
+            const previousRentInvoice = getContractInvoice(contract);
             const saved = store.updateContract(contract.id, payload);
             showToast(terminating ? '合約已標記為已終止' : '已更新合約', 'success');
 
@@ -1387,13 +1388,13 @@ function showContractForm(contract, opts = {}) {
                     if (newPaymentMethod !== (rentInv.paymentMethod || '')) patch.paymentMethod = newPaymentMethod;
                     // 使用者手選的入帳日 → 直接寫回 (2026-07-31: 合約端編輯收支也能改入帳日)
                     if (newPaidDate && newPaidDate !== (rentInv.paidDate || '')) patch.paidDate = newPaidDate;
-                    // 應收 (租金總額 − 折扣) 有變、或已收金額有變 → invoice status 要重判
-                    if ('paidAmount' in patch || 'amount' in patch || 'discount' in patch) {
-                        const due = newAmount - newDiscount;
-                        patch.status = newPaidAmount >= due && due > 0 ? '已繳清' : (newPaidAmount > 0 ? '部分繳' : '未繳');
-                        // 沒手選入帳日、又有收款、原本也沒入帳日 → 預設今天
-                        if (newPaidAmount > 0 && !rentInv.paidDate && !patch.paidDate) patch.paidDate = new Date().toISOString().slice(0, 10);
+                    if (newPaidAmount > 0 && !rentInv.paidDate && !patch.paidDate) {
+                        // 舊帳未填入帳日時，總帳原本以到期日歸月；改應收不能把已收金額搬到本月。
+                        patch.paidDate = Number(previousRentInvoice?.paidAmount) > 0
+                            ? (previousRentInvoice.dueDate || TODAY)
+                            : TODAY;
                     }
+                    // 金額變動時由 store.updateInvoice 統一派生帳單狀態。
                     if (Object.keys(patch).length) store.updateInvoice(rentInv.id, patch);
                     adjustWritten = true; // 有房租帳單可承接收支 (即使無變更也算有地方記錄)
                 }

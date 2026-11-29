@@ -908,11 +908,11 @@ export function leaseEndISO(startDate, months) {
     return addDaysISO(startDate, days);
 }
 
-// 一筆 invoice 的實際金額 (P1-13: 從 finance/analysis/reports 抽出共用)
-// 優先用 paidAmount (實收/實付)，沒有就 fallback 到 amount
+// 實收／實付與應收／應付分開，部分付款也有實際金流。
 export function invoiceActualAmount(i) {
     if (!i) return 0;
-    return i.paidAmount != null && i.paidAmount > 0 ? i.paidAmount : (i.amount || 0);
+    if (i.paidAmount != null) return Number(i.paidAmount) || 0;
+    return isSettled(i) ? (Number(i.amount) || 0) : 0;
 }
 
 // 把 discountReason 顯示成可讀字串 (新需求 #1)
@@ -991,6 +991,11 @@ export function isSettled(inv) {
     }
     if (inv.direction === 'in') return inv.status === '已繳清';
     return inv.status === '已付';
+}
+
+// 總帳保留已入帳的部分付款，也繼續列出結清的舊帳及全免帳目。
+export function isRecordedInvoice(inv) {
+    return invoiceActualAmount(inv) > 0 || isSettled(inv);
 }
 
 // 為一份合約建立全期房租帳單（一份合約 = 一張帳單）

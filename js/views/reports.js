@@ -8,7 +8,7 @@ import {
     mockData, store,
     getSortedBuildings,
     activeContractFor,
-    isSettled, isPreCutoff, FINANCE_CUTOFF_DATE,
+    isRecordedInvoice, isPreCutoff, FINANCE_CUTOFF_DATE,
     invoiceActualAmount as actualAmount,
     occupiedAtCurrent15th, occupied15thTrend, occupiedContractsOn
 } from '../data.js';
@@ -46,11 +46,11 @@ function occupancyReportData() {
 // ───────────────────── 共用 helpers ─────────────────────
 const pct = v => `${(v * 100).toFixed(1)}%`;
 
-function settledInRange(range = reportState.viewRange) {
+function recordedInRange(range = reportState.viewRange) {
     // 起算自 FINANCE_CUTOFF_DATE, pre-cutoff invoices 不算進報表統計 (保留在 DB 但隱藏)
     // 紅利 (紅利發放 等) 一律不列入報表任何統計 (2026-08-12 用戶要求) — 帳務/收支頁照舊顯示
     return _md().invoices.filter(i =>
-        !isPreCutoff(i) && isSettled(i) && invoiceInRange(i, range) && !/紅利/.test(i.type || '')
+        !isPreCutoff(i) && isRecordedInvoice(i) && invoiceInRange(i, range) && !/紅利/.test(i.type || '')
     );
 }
 
@@ -93,7 +93,7 @@ function computeMonthlyTrend(range, buildingId = null) {
         const lastDay = new Date(yyyy, d.getMonth() + 1, 0).getDate();
         const monthEnd = `${monthKey}-${String(lastDay).padStart(2, '0')}`;
         const monthRange = { start: monthStart, end: monthEnd, preset: 'custom' };
-        let monthInvoices = settledInRange(monthRange);
+        let monthInvoices = recordedInRange(monthRange);
         if (buildingId) monthInvoices = monthInvoices.filter(i => i.buildingId === buildingId);
         const income = monthInvoices.filter(i => i.direction === 'in').reduce((s, i) => s + actualAmount(i), 0);
         const expense = monthInvoices.filter(i => i.direction === 'out').reduce((s, i) => s + actualAmount(i), 0);
@@ -1026,7 +1026,7 @@ function renderSingleBuildingAnalysis(buildingId) {
         reportState.activeBuilding = 'all';
         return renderAnalysisAllBuildings();
     }
-    const invoices = settledInRange(range).filter(i => i.buildingId === buildingId);
+    const invoices = recordedInRange(range).filter(i => i.buildingId === buildingId);
     const agg = computeAggForInvoices(invoices);
     const pareto = computeExpensePareto(invoices);
     const months = computeMonthlyTrend(range, buildingId);
@@ -1200,7 +1200,7 @@ function computeGroupCumulatives() {
         const cumKey = GROUP_TO_CUM_KEY[b.group];
         if (cumKey && groupBuildings[cumKey]) groupBuildings[cumKey].push(b.id);
     });
-    const allInvoices = mockData.invoices.filter(i => !isPreCutoff(i) && isSettled(i));
+    const allInvoices = mockData.invoices.filter(i => !isPreCutoff(i) && isRecordedInvoice(i));
     const result = {};
     Object.entries(GROUP_CUM_BASELINES.groups).forEach(([groupKey, baseline]) => {
         const buildingIds = new Set(groupBuildings[groupKey] || []);
@@ -1266,7 +1266,7 @@ function moneyCell(v, opts = {}) {
 
 function renderAnalysisAllBuildings() {
     const range = reportState.viewRange;
-    const rangeInvoices = settledInRange(range);
+    const rangeInvoices = recordedInRange(range);
     const summary = computeAggForInvoices(rangeInvoices);
     const pareto = computeExpensePareto(rangeInvoices);
     const months = computeMonthlyTrend(range);
@@ -1399,7 +1399,7 @@ function computeYearlyData(year) {
     const buildings = _modeBuildings();
 
     const invs = md.invoices.filter(i =>
-        !isPreCutoff(i) && isSettled(i) && (i.paidDate || i.dueDate || '').startsWith(yearStr)
+        !isPreCutoff(i) && isRecordedInvoice(i) && (i.paidDate || i.dueDate || '').startsWith(yearStr)
     );
 
     function monthly(filterFn) {
