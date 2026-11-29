@@ -33,6 +33,7 @@ import { getSession, signOut, updateDisplayName, updateAvatar, clearSensitiveLoc
 import { showLogin, showAccessDenied, bindPasswordToggles } from './views/login.js';
 import { applyAvatar, getAvatar, AVATAR_ICONS, AVATAR_COLORS } from './utils/avatar.js';
 import { APP_VERSION, APP_BUILD_DATE, APP_NAME, APP_COPYRIGHT, APP_CHANGELOG } from './version.js';
+import { escapeHtmlMultiline } from './utils/escape.js';
 import { ADMIN_DEFAULT_VIEW, ADMIN_VIEWS, isReadOnlyAdmin } from './utils/adminReadOnly.js';
 
 const viewContainer = document.getElementById('view-container');
@@ -564,7 +565,7 @@ window.showAboutApp = function() {
                 <strong>v${c.version}</strong>
                 <time class="changelog-date" datetime="${c.date}">${c.date}</time>
             </div>
-            <div class="changelog-notes">${c.notes}</div>
+            <div class="changelog-notes">${escapeHtmlMultiline(c.notes)}</div>
         </div>
     `).join('');
     const recentCount = 5;
