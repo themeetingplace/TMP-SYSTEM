@@ -19,7 +19,7 @@ import { reportState, invoiceInRange, getRangeLabel } from './report-state.js';
 import { exportLandlordReport } from './report-export.js';
 import { exportAnalysisReport } from './analysis-export.js';
 import { currentModeBuildingIdSet, modeFilteredData } from '../utils/modeFilter.js';
-import { adminBuildingFilter, isReadOnlyAdmin, setAdminBuildingFilter } from '../utils/adminReadOnly.js';
+import { isReadOnlyAdmin } from '../utils/adminReadOnly.js';
 import { getMode } from '../utils/appMode.js';
 import { GROUP_CUM_BASELINES } from '../constants.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
@@ -34,7 +34,7 @@ function _md() {
 function _resetModeCache() { _modeData = null; }
 function _modeBuildings() {
     const ids = currentModeBuildingIdSet();
-    return getSortedBuildings({ activeOnly: !adminBuildingFilter(getMode()) }).filter(b => ids.has(b.id));
+    return getSortedBuildings({ activeOnly: true }).filter(b => ids.has(b.id));
 }
 function occupancyReportData() {
     if (!isReadOnlyAdmin()) return mockData;
@@ -330,7 +330,6 @@ function computeMoveInOutTrend(building, endDate, monthCount = 6) {
 
 // 各館子標籤列 — Tab 2 / Tab 3 共用
 function renderBuildingSubTabs() {
-    if (isReadOnlyAdmin()) return '';
     const buildings = _modeBuildings();
     const active = reportState.activeBuilding || 'all';
     return `
@@ -467,7 +466,6 @@ function show15thDetailModal(dateISO, buildingId) {
 // 5 個營運 KPI tiles 共用渲染 (含 15 號結算入住率)
 // buildingId: 傳單館 id → 15 號快照只算該館; 傳 null → 全部館合計
 function renderOperationalKpiTiles(k, buildingId = null) {
-    buildingId ||= adminBuildingFilter(getMode()) || null;
     const occ = statusLight(k.occRate, 0.95, 0.80);
     const renewalRateColor = k.renewalRate == null
         ? 'var(--text-main)'
@@ -519,7 +517,7 @@ function renderOperationalKpiTiles(k, buildingId = null) {
 function renderBuildingsTab() {
     const range = reportState.viewRange;
     const buildings = _modeBuildings();
-    const active = adminBuildingFilter(getMode()) || reportState.activeBuilding || 'all';
+    const active = reportState.activeBuilding || 'all';
     const subTabs = renderBuildingSubTabs();
 
     if (active === 'all') {
@@ -583,7 +581,6 @@ function renderBuildingsTab() {
     // 單館 view
     const building = buildings.find(b => b.id === active);
     if (!building) {
-        if (isReadOnlyAdmin()) return emptyState({ mode: 'block', icon: 'ph-buildings', title: '沒有符合的館別' });
         reportState.activeBuilding = 'all';
         return renderBuildingsTab();
     }
@@ -816,7 +813,7 @@ function renderExpensePie(items) {
 function renderAnalysisTab() {
     // 代管 mode 走專屬內容 (屋主結算 / 代管費 / 押金)；共居走原本 P&L
     if (getMode() === 'managed') return renderManagedAnalysis();
-    const active = adminBuildingFilter(getMode()) || reportState.activeBuilding || 'all';
+    const active = reportState.activeBuilding || 'all';
     const subTabs = renderBuildingSubTabs();
     if (active !== 'all') {
         return `${subTabs}${renderSingleBuildingAnalysis(active)}`;
@@ -1289,7 +1286,7 @@ function renderAnalysisAllBuildings() {
     return `
         ${renderFinancialKpiTiles(summary)}
 
-        ${getMode() === 'cohousing' ? renderGroupCumulativeBar() : ''}
+        ${getMode() === 'cohousing' && !isReadOnlyAdmin() ? renderGroupCumulativeBar() : ''}
 
         <div class="charts-side-by-side">
             <div class="report-chart-card">
@@ -1806,8 +1803,7 @@ export function initReportsActions(scope) {
     scope.querySelectorAll('[data-building-sub]').forEach(el => {
         el.addEventListener('click', (e) => {
             e.preventDefault();
-            if (isReadOnlyAdmin()) setAdminBuildingFilter(getMode(), el.dataset.buildingSub);
-            else reportState.activeBuilding = el.dataset.buildingSub;
+            reportState.activeBuilding = el.dataset.buildingSub;
             refreshView();
         });
     });

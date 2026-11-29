@@ -33,9 +33,7 @@ import { getSession, signOut, updateDisplayName, updateAvatar, clearSensitiveLoc
 import { showLogin, showAccessDenied, bindPasswordToggles } from './views/login.js';
 import { applyAvatar, getAvatar, AVATAR_ICONS, AVATAR_COLORS } from './utils/avatar.js';
 import { APP_VERSION, APP_BUILD_DATE, APP_NAME, APP_COPYRIGHT, APP_CHANGELOG } from './version.js';
-import { ADMIN_DEFAULT_VIEW, ADMIN_VIEWS, isReadOnlyAdmin, renderAdminBuildingFilter, setAdminBuildingFilter } from './utils/adminReadOnly.js';
-import { currentModeBuildingIdSet } from './utils/modeFilter.js';
-import { getSortedBuildings } from './data.js';
+import { ADMIN_DEFAULT_VIEW, ADMIN_VIEWS, isReadOnlyAdmin } from './utils/adminReadOnly.js';
 
 const viewContainer = document.getElementById('view-container');
 const pageTitle = document.getElementById('page-title');
@@ -184,20 +182,8 @@ function handleRoute() {
 
     const viewElement = document.createElement('div');
     viewElement.className = 'view-section active';
-    const mode = getMode();
-    let scopeBar = '';
-    if (isReadOnlyAdmin()) {
-        const ids = currentModeBuildingIdSet(mode, { includeAdminFilter: false });
-        scopeBar = renderAdminBuildingFilter(mode, getSortedBuildings().filter(b => ids.has(b.id)));
-    }
-    viewElement.innerHTML = scopeBar + route.render();
+    viewElement.innerHTML = route.render();
     viewContainer.appendChild(viewElement);
-    viewElement.querySelector('#admin-building-filter')?.addEventListener('change', e => {
-        setAdminBuildingFilter(mode, e.target.value);
-        reportState.activeBuilding = 'all';
-        handleRoute();
-        document.getElementById('admin-building-filter')?.focus();
-    });
 
     // 套用通用表格互動（dashboard / settings / occupancy / hub 不適用）
     //   dashboard: 沒表格

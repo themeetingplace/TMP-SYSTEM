@@ -8,7 +8,7 @@ import { openFormModal, openConfirm, openDetailModal, showToast, showUndoToast, 
 import { financeState } from './finance-state.js';
 import { exportFinanceReport } from './finance-export.js';
 import { escapeHtml } from '../utils/escape.js';
-import { filterInvoicesByMode } from '../utils/modeFilter.js';
+import { currentModeBuildingIdSet, filterInvoicesByMode } from '../utils/modeFilter.js';
 import { getMode } from '../utils/appMode.js';
 import { moneyAmount, adjustmentBadge } from '../utils/moneyDisplay.js';
 import { rowAction, rowActionGroup } from '../utils/rowActions.js';
@@ -98,9 +98,9 @@ export function renderFinance() {
     const summary = computeAgg(monthInvoices);
     const inCount = monthInvoices.filter(i => i.direction === 'in').length;
     const outCount = monthInvoices.filter(i => i.direction === 'out').length;
-    const targetMode = getMode() === 'managed' ? 'managed' : 'cohousing';
+    const visibleBuildingIds = currentModeBuildingIdSet();
     const activeBuildings = getSortedBuildings({ activeOnly: true })
-        .filter(b => (b.mode || 'cohousing') === targetMode);
+        .filter(b => visibleBuildingIds.has(b.id));
 
     // 類別 → type-chip class (語意色)
     // ⚠ 用戶硬規則: 房租=in (住客付給我們) ≠ 租金=out (我們付給房東) 絕對不能同色

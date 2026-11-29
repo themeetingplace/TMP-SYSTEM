@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import { readFileSync } from 'node:fs';
 
 // Load the real renderers with an inert Supabase client and synthetic fixtures.
 const hooks = registerHooks({
@@ -24,7 +25,7 @@ globalThis.localStorage = {
 };
 
 const { mockData } = await import('../js/data.js');
-const { ADMIN_VIEWS, renderAdminBuildingFilter, setAdminBuildingFilter } = await import('../js/utils/adminReadOnly.js');
+const { ADMIN_VIEWS } = await import('../js/utils/adminReadOnly.js');
 const { getMode, setMode } = await import('../js/utils/appMode.js');
 const { currentModeBuildingIdSet, filterInvoicesByMode } = await import('../js/utils/modeFilter.js');
 const { renderPropertiesHub } = await import('../js/views/properties-hub.js');
@@ -39,6 +40,7 @@ const { financeState } = await import('../js/views/finance-state.js');
 hooks.deregister();
 
 assert.deepEqual([...ADMIN_VIEWS], ['properties', 'occupancy', 'contracts', 'finance', 'unsettled', 'maintenance', 'tenants', 'reports']);
+assert.doesNotMatch(readFileSync(new URL('../js/app.js', import.meta.url), 'utf8'), /admin-building-filter|renderAdminBuildingFilter/);
 const fixtures = [['B1', 'A', 'cohousing'], ['B2', 'B', 'cohousing'], ['M1', 'C', 'managed'], ['M2', 'D', 'managed']];
 mockData.buildings = fixtures.map(([id, suffix, mode]) => ({ id, name: `TestHall${suffix}`, mode, status: 'active' }));
 mockData.properties = fixtures.map(([buildingId, suffix]) => ({
@@ -63,13 +65,12 @@ financeState.viewMonth = '2026-11';
 reportState.viewRange = { start: '2026-11-01', end: '2026-11-30', preset: 'custom' };
 reportState.yearlyYear = 2026;
 
-for (const [mode, id, kept, excluded] of [['cohousing', 'B1', 'A', 'B'], ['cohousing', 'B2', 'B', 'A']]) {
-    setAdminBuildingFilter(mode, id);
+for (const [id, kept, excluded] of [['B1', 'A', 'B'], ['B2', 'B', 'A']]) {
+    window.__adminBuildings = [id];
     assert.deepEqual([...currentModeBuildingIdSet()], [id]);
-    assert.match(renderAdminBuildingFilter(mode, mockData.buildings), new RegExp(`value="${id}" selected`));
     const assertFiltered = (label, html, marker) => {
-        assert.ok(html.includes(marker + kept), `${mode}: ${label} missing ${marker + kept}`);
-        assert.ok(!html.includes(marker + excluded), `${mode}: ${label} includes ${marker + excluded}`);
+        assert.ok(html.includes(marker + kept), `${id}: ${label} missing ${marker + kept}`);
+        assert.ok(!html.includes(marker + excluded), `${id}: ${label} includes ${marker + excluded}`);
     };
     for (const [tab, marker] of [['occupancy', 'TestHall'], ['properties', 'Bed'], ['houses', 'TestHall']]) {
         localStorage.setItem('pms-properties-hub-tab', tab);
@@ -78,20 +79,22 @@ for (const [mode, id, kept, excluded] of [['cohousing', 'B1', 'A', 'B'], ['cohou
     assertFiltered('合約管理', renderContracts(), 'Tenant');
     assertFiltered('總收支表', renderFinance(), 'Paid');
     assertFiltered('房租查帳', renderUnsettled(), 'Due');
+    assertFiltered('總收支表館別', renderFinance(), 'TestHall');
+    assertFiltered('房租查帳館別', renderUnsettled(), 'TestHall');
     assertFiltered('維修管理', renderMaintenance(), 'Bed');
     assertFiltered('租客清單', renderTenants(), 'Tenant');
     assert.deepEqual(filterInvoicesByMode(mockData.invoices).map(i => i.id), [`Paid${kept}`, `Due${kept}`]);
     for (const tab of ['buildings', 'analysis', 'yearly']) {
         reportState.activeTab = tab;
         const html = renderReports();
-        assert.ok(html.length > 500, `${mode}: empty report ${tab}`);
-        assert.ok(!html.includes(`TestHall${excluded}`), `${mode}: report ${tab} includes a different building`);
+        assert.ok(html.length > 500, `${id}: empty report ${tab}`);
+        assert.ok(!html.includes(`TestHall${excluded}`), `${id}: report ${tab} includes a different building`);
     }
 }
 assert.equal(setMode('managed'), false, 'Admin 不可切換成代管');
 assert.equal(getMode(), 'cohousing');
 assert.equal(currentModeBuildingIdSet('managed').size, 0);
-setAdminBuildingFilter('cohousing', '');
+window.__adminBuildings = ['B1', 'B2'];
 assert.deepEqual([...currentModeBuildingIdSet()], ['B1', 'B2']);
 window.__adminBuildings = ['B2', 'M1'];
 assert.deepEqual([...currentModeBuildingIdSet()], ['B2'], '只顯示 Owner 授權且屬於共居的館');
@@ -100,7 +103,6 @@ window.__adminBuildings = [];
 assert.equal(currentModeBuildingIdSet().size, 0, '未授權館別時不得查看資料');
 assert.ok(!renderUnsettled().includes('DueB'));
 window.__currentRole = 'owner';
-setAdminBuildingFilter('cohousing', 'B1');
 assert.deepEqual([...currentModeBuildingIdSet()], ['B1', 'B2'], 'Owner 不套用 Admin 館別選擇');
 assert.equal(setMode('managed'), true, 'Owner 仍可切換代管');
 assert.equal(getMode(), 'managed');

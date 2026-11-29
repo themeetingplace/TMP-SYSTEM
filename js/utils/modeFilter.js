@@ -2,9 +2,9 @@
 // 給定 mode 後，把 properties / contracts / invoices / maintenances 篩成只屬於該 mode buildings 的子集
 import { mockData } from '../data.js';
 import { getMode } from './appMode.js';
-import { adminBuildingFilter, isReadOnlyAdmin } from './adminReadOnly.js';
+import { isReadOnlyAdmin } from './adminReadOnly.js';
 
-export function currentModeBuildingIdSet(mode = getMode(), { includeAdminFilter = true } = {}) {
+export function currentModeBuildingIdSet(mode = getMode()) {
     const targetMode = mode === 'managed' ? 'managed' : 'cohousing';
     if (targetMode === 'managed' && isReadOnlyAdmin()) return new Set();
     let ids = new Set();
@@ -24,8 +24,7 @@ export function currentModeBuildingIdSet(mode = getMode(), { includeAdminFilter 
         const allowed = new Set(Array.isArray(window.__adminBuildings) ? window.__adminBuildings : []);
         ids = new Set([...ids].filter(id => allowed.has(id)));
     }
-    const selected = includeAdminFilter ? adminBuildingFilter(targetMode) : '';
-    return selected ? new Set(ids.has(selected) ? [selected] : []) : ids;
+    return ids;
 }
 
 // 舊資料未填館別時，只有位置可唯一識別才歸館，避免代管同名床位混入。

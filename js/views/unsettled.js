@@ -5,7 +5,7 @@ import { mockData, store, isUnsettled, ensureContractInvoices, previewContractIn
 import { openFormModal, openModal, openConfirm, showToast, refreshView, initFinalReceivable } from '../utils/ui.js';
 import { renderFinanceSubTabs } from '../utils/financeSubTabs.js';
 import { escapeHtml } from '../utils/escape.js';
-import { filterInvoicesByMode } from '../utils/modeFilter.js';
+import { currentModeBuildingIdSet, filterInvoicesByMode } from '../utils/modeFilter.js';
 import { getMode } from '../utils/appMode.js';
 import { initAdjustmentsWidget } from '../utils/adjustmentsWidget.js';
 import { pushToTenant } from '../utils/line.js';
@@ -162,9 +162,9 @@ export function renderUnsettled() {
     const waitingPaymentCount = Math.max(0, unsettled.length - awaitVerifyCount);
 
     // 各館未結筆數 (依當前 mode 篩 — 共居/代管不混)
-    const targetMode = getMode() === 'managed' ? 'managed' : 'cohousing';
+    const visibleBuildingIds = currentModeBuildingIdSet();
     const allBuildings = getSortedBuildings({ activeOnly: true })
-        .filter(b => (b.mode || 'cohousing') === targetMode);
+        .filter(b => visibleBuildingIds.has(b.id));
     const buildingCounts = {};
     unsettled.forEach(inv => {
         const name = buildingName(inv.buildingId);
