@@ -96,12 +96,12 @@ export function occupiedOn(dateISO, buildingId = null, mode = 'cohousing') {
 
 // 回傳「該日在住」的合約 array (給明細列表用)
 // 規則同 occupiedOn — 每個床位只回 1 個合約 (若重疊, 取 startDate 最新者); 附 _conflictCount 供 UI 標記
-export function occupiedContractsOn(dateISO, buildingId = null, mode = 'cohousing') {
-    return listOccupiedContracts(mockData, dateISO, buildingId, mode);
+export function occupiedContractsOn(dateISO, buildingId = null, mode = 'cohousing', data = mockData) {
+    return listOccupiedContracts(data, dateISO, buildingId, mode);
 }
 
 // 取「當月 15 號」的統計快照 (支援指定館別)
-export function occupiedAtCurrent15th(buildingId = null, mode = 'cohousing') {
+export function occupiedAtCurrent15th(buildingId = null, mode = 'cohousing', data = mockData) {
     const today = new Date();
     let y = today.getFullYear();
     let m = today.getMonth() + 1;
@@ -110,7 +110,7 @@ export function occupiedAtCurrent15th(buildingId = null, mode = 'cohousing') {
         if (m < 1) { m = 12; y -= 1; }
     }
     const dateISO = `${y}-${String(m).padStart(2, '0')}-15`;
-    return { ...occupiedOn(dateISO, buildingId, mode), date: dateISO };
+    return { ...calculateOccupancySnapshot(data, dateISO, buildingId, mode), date: dateISO };
 }
 
 // 過去 N 個月每月 15 號的入住快照

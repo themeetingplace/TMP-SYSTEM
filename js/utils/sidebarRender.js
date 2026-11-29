@@ -44,7 +44,6 @@ function buildManagedNavHtml() {
     const sharedGroup = `
         <div class="nav-group">
             <span class="nav-section-label">跨房屋</span>
-            ${isReadOnlyAdmin() ? `<a href="#properties" class="nav-item" data-view="properties" data-label="物件管理"><i class="ph ph-house"></i><span class="nav-label">物件管理</span></a>` : ''}
             <a href="#contracts" class="nav-item" data-view="contracts" data-label="合約管理">
                 <i class="ph ph-file-text"></i>
                 <span class="nav-label">合約管理</span>
@@ -117,6 +116,7 @@ export function renderSidebarForMode(mode = getMode()) {
     cacheOriginalNav();
     const nav = document.querySelector('.sidebar-nav');
     if (!nav) return;
+    if (isReadOnlyAdmin()) mode = getMode();
     if (mode === 'managed') {
         nav.innerHTML = buildManagedNavHtml();
     } else {

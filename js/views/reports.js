@@ -36,6 +36,11 @@ function _modeBuildings() {
     const ids = currentModeBuildingIdSet();
     return getSortedBuildings({ activeOnly: !adminBuildingFilter(getMode()) }).filter(b => ids.has(b.id));
 }
+function occupancyReportData() {
+    if (!isReadOnlyAdmin()) return mockData;
+    const ids = currentModeBuildingIdSet();
+    return { ...mockData, buildings: mockData.buildings.filter(b => ids.has(b.id)), contracts: _md().contracts };
+}
 // 注意: reports.js 不從 chartTheme 讀色 — 全部 hex literal，跟 dashboard.js 一致避開 Chart.js v4.5 動畫 bug
 
 // ───────────────────── 共用 helpers ─────────────────────
@@ -357,13 +362,14 @@ function renderStatTile(opts) {
 // === 15 號結算明細 modal — 列出當日在住的每一份合約 (依館別/床位排) ===
 function show15thDetailModal(dateISO, buildingId) {
     const mode = getMode();
-    const contracts = occupiedContractsOn(dateISO, buildingId, mode);
-    const buildingById = new Map(mockData.buildings.map(b => [b.id, b.name]));
+    const data = occupancyReportData();
+    const contracts = occupiedContractsOn(dateISO, buildingId, mode, data);
+    const buildingById = new Map(data.buildings.map(b => [b.id, b.name]));
 
     // 該館(或全部館)的所有床位, 用於顯示未占用
     const allowedBuildingIds = buildingId
         ? new Set([buildingId])
-        : new Set(mockData.buildings.filter(b => (b.mode || 'cohousing') === mode).map(b => b.id));
+        : new Set(data.buildings.filter(b => (b.mode || 'cohousing') === mode).map(b => b.id));
     const totalBeds = mockData.properties.filter(p => allowedBuildingIds.has(p.buildingId)).length;
 
     // 依 propertyName 快取合約 → 判斷該床位有沒有在住
@@ -473,7 +479,7 @@ function renderOperationalKpiTiles(k, buildingId = null) {
         : k.avgVacancyDays <= 60 ? 'var(--color-warning-text)'
         : 'var(--color-danger)';
     // 15 號結算入住率 (單館 or 全館)
-    const snap15 = occupiedAtCurrent15th(buildingId, getMode());
+    const snap15 = occupiedAtCurrent15th(buildingId, getMode(), occupancyReportData());
     const snap15Status = statusLight(snap15.rate, 0.95, 0.80);
     const snap15DateLabel = (() => {
         const [y, m, d] = snap15.date.split('-');

@@ -14,11 +14,11 @@ import { rowAction, rowActionGroup } from '../utils/rowActions.js';
 import { emptyState } from '../utils/emptyState.js';
 
 // 小幫手可看的館別 — 給指派選單 (共居、啟用中)
-function helperBuildingChoices() {
+function cohousingBuildingChoices() {
     return getSortedBuildings({ activeOnly: true }).filter(b => (b.mode || 'cohousing') === 'cohousing');
 }
 // 列表裡顯示某小幫手可看哪些館 (空 = 警示看不到)
-function helperBuildingsLabel(ids) {
+function buildingAccessLabel(ids) {
     const arr = Array.isArray(ids) ? ids : [];
     if (!arr.length) {
         return `<div style="font-size: var(--text-2xs); color: var(--color-danger); margin-top: 0.25rem;">⚠ 未指定館別（看不到任何資料）</div>`;
@@ -104,7 +104,7 @@ function rowsHtml(admins) {
                     ${isSelf ? '<span class="status-badge neutral" style="margin-left: 0.5rem; font-size: var(--text-2xs);">你</span>' : ''}
                 </td>
                 <td>${a.display_name ? esc(a.display_name) : '<span style="color: var(--text-muted);">—</span>'}</td>
-                <td>${roleBadge(a.role)}${a.role === 'helper' ? helperBuildingsLabel(a.allowed_buildings) + helperViewsLabel(a.allowed_views) : ''}</td>
+                <td>${roleBadge(a.role)}${['admin', 'helper'].includes(a.role) ? buildingAccessLabel(a.allowed_buildings) : ''}${a.role === 'helper' ? helperViewsLabel(a.allowed_views) : ''}</td>
                 <td style="color: var(--text-muted); font-size: var(--text-xs);">${esc(formatDate(a.created_at))}</td>
                 <td style="text-align: right;">
                     ${canDelete
@@ -208,7 +208,7 @@ function bindRowActions() {
 function openAdminForm(admin = null) {
     const isEdit = !!admin;
     const roleOptions = [
-        { value: 'admin', label: '👁 Admin（營運與報表唯讀）' },
+        { value: 'admin', label: '👁 Admin（授權共居館別唯讀）' },
         { value: 'owner', label: '👑 Owner (可管理其他帳號)' },
         { value: 'helper', label: '🤝 小幫手 (只能檢視部分資料)' },
         { value: 'viewer', label: '👁 Viewer (預留)' }
@@ -264,22 +264,22 @@ function openAdminForm(admin = null) {
             }
             const ph = form.querySelector('#ph-allowedBuildings');
             if (ph) {
-                const blds = helperBuildingChoices();
+                const blds = cohousingBuildingChoices();
                 ph.innerHTML = `
-                    <label style="display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.25rem;">可看的館別 <span style="color: var(--color-danger);">*</span></label>
-                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">小幫手只看得到勾選的館；沒勾任何館 = 看不到任何資料。</div>
+                    <label style="display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.25rem;">可看的共居館別</label>
+                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">只可查看勾選的館別。未勾選時不開放資料。</div>
                     ${blds.length === 0
                         ? '<div style="color: var(--text-muted); font-size: 0.85rem;">目前沒有共居館別</div>'
                         : `<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
                             ${blds.map(b => `<label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; cursor: pointer;">
-                                <input type="checkbox" class="helper-bld-chk" value="${escapeAttr(b.id)}" ${preChecked.has(b.id) ? 'checked' : ''}> ${esc(b.name)}
+                                <input type="checkbox" class="account-building-chk" value="${escapeAttr(b.id)}" ${preChecked.has(b.id) ? 'checked' : ''}> ${esc(b.name)}
                             </label>`).join('')}
                         </div>`}
                 `;
             }
             const syncVisible = () => {
                 const show = roleSelect?.value === 'helper';
-                if (ph) ph.style.display = show ? '' : 'none';
+                if (ph) ph.style.display = show || roleSelect?.value === 'admin' ? '' : 'none';
                 if (phViews) phViews.style.display = show ? '' : 'none';
                 if (phFeatures) phFeatures.style.display = show ? '' : 'none';
             };
@@ -288,9 +288,8 @@ function openAdminForm(admin = null) {
         },
         onSubmit: async (values) => {
             const role = values.role || 'admin';
-            // 只有 helper 記館別 / 頁面; 其他角色一律清空 (不受此限制)
-            const allowed_buildings = role === 'helper'
-                ? Array.from(formEl?.querySelectorAll('.helper-bld-chk:checked') || []).map(c => c.value)
+            const allowed_buildings = ['admin', 'helper'].includes(role)
+                ? Array.from(formEl?.querySelectorAll('.account-building-chk:checked') || []).map(c => c.value)
                 : [];
             const allowed_views = role === 'helper'
                 ? [

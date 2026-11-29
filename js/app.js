@@ -418,6 +418,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     const myRole = await getCurrentRole();
     window.__currentRole = myRole || 'admin'; // 無法取得角色時使用唯讀介面
     document.body.dataset.role = window.__currentRole;
+    if (isReadOnlyAdmin()) window.__adminBuildings = await getMyAllowedBuildings();
     if (window.__currentRole === 'owner') {
         const navAdminUsers = document.getElementById('nav-admin-users');
         if (navAdminUsers) navAdminUsers.classList.remove('is-hidden');
@@ -571,15 +572,17 @@ window.addEventListener('bms:data-changed', (e) => {
 window.showAboutApp = function() {
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
-    const changelogHtml = APP_CHANGELOG.map(c => `
+    const renderChangelogItems = entries => entries.map(c => `
         <div class="changelog-item">
             <div class="changelog-head">
                 <strong>v${c.version}</strong>
-                <span class="changelog-date">${c.date}</span>
+                <time class="changelog-date" datetime="${c.date}">${c.date}</time>
             </div>
             <div class="changelog-notes">${c.notes}</div>
         </div>
     `).join('');
+    const recentCount = 5;
+    const olderVersions = APP_CHANGELOG.slice(recentCount);
     modal.innerHTML = `
         <div class="modal-content" style="max-width: 480px;">
             <div class="modal-header">
@@ -608,7 +611,13 @@ window.showAboutApp = function() {
                 </div>
                 <div class="about-section">
                     <div class="about-section-label">版本紀錄</div>
-                    <div class="changelog-list">${changelogHtml}</div>
+                    <div class="changelog-list">${renderChangelogItems(APP_CHANGELOG.slice(0, recentCount))}</div>
+                    ${olderVersions.length ? `
+                        <details class="changelog-archive">
+                            <summary>較早的版本</summary>
+                            <div class="changelog-list">${renderChangelogItems(olderVersions)}</div>
+                        </details>
+                    ` : ''}
                 </div>
                 <div class="about-footer">${APP_COPYRIGHT}</div>
             </div>

@@ -27,7 +27,7 @@ export function renderAdminBuildingFilter(mode, buildings) {
         <div class="card admin-view-scope">
             <label for="admin-building-filter">館別</label>
             <select id="admin-building-filter" class="form-input">
-                <option value="">全部館別</option>
+                <option value="">${buildings.length ? '全部授權館別' : '尚未授權館別'}</option>
                 ${options.join('')}
             </select>
             <span class="status-badge info"><i class="ph ph-eye" aria-hidden="true"></i> 唯讀</span>

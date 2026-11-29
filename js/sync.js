@@ -198,7 +198,7 @@ export async function pullAll({ mode = 'full', reason = 'manual', tableKeys = nu
                     mockData[t.src].forEach(r => localById.set(r[pkJs], r));
                     const remoteIds = incremental ? null : new Set((data || []).map(r => r[t.pk]));
 
-                    const dirtySet = dirtyRows[t.src];
+                    const dirtySet = window.__currentRole === 'admin' ? null : dirtyRows[t.src];
                     let added = 0, replaced = 0, preserved = 0;
                     (data || []).forEach(raw => {
                         const id = raw[t.pk];
@@ -674,7 +674,7 @@ function handleRealtimeChange(payload) {
             return;
         }
         // 本機正在等待上傳的修改優先，避免另一台裝置的舊 echo 蓋掉尚未同步內容。
-        if (dirtyRows[t.src]?.has(id)) {
+        if (window.__currentRole !== 'admin' && dirtyRows[t.src]?.has(id)) {
             console.log(`[realtime] ${payload.eventType} ${t.key}/${id} 略過 (本機尚待上傳)`);
             return;
         }

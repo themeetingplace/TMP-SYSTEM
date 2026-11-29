@@ -2,10 +2,11 @@
 // 給定 mode 後，把 properties / contracts / invoices / maintenances 篩成只屬於該 mode buildings 的子集
 import { mockData } from '../data.js';
 import { getMode } from './appMode.js';
-import { adminBuildingFilter } from './adminReadOnly.js';
+import { adminBuildingFilter, isReadOnlyAdmin } from './adminReadOnly.js';
 
 export function currentModeBuildingIdSet(mode = getMode(), { includeAdminFilter = true } = {}) {
     const targetMode = mode === 'managed' ? 'managed' : 'cohousing';
+    if (targetMode === 'managed' && isReadOnlyAdmin()) return new Set();
     let ids = new Set();
     (mockData.buildings || []).forEach(b => {
         const bm = b.mode || 'cohousing';
@@ -17,6 +18,10 @@ export function currentModeBuildingIdSet(mode = getMode(), { includeAdminFilter 
     const helperBuildings = (typeof window !== 'undefined') ? window.__helperBuildings : undefined;
     if (Array.isArray(helperBuildings)) {
         const allowed = new Set(helperBuildings);
+        ids = new Set([...ids].filter(id => allowed.has(id)));
+    }
+    if (isReadOnlyAdmin()) {
+        const allowed = new Set(Array.isArray(window.__adminBuildings) ? window.__adminBuildings : []);
         ids = new Set([...ids].filter(id => allowed.has(id)));
     }
     const selected = includeAdminFilter ? adminBuildingFilter(targetMode) : '';
@@ -43,7 +48,7 @@ export function filterPropertiesByMode(properties, mode = getMode()) {
 
 export function filterContractsByMode(contracts, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
-    if (adminBuildingFilter(mode)) {
+    if (isReadOnlyAdmin()) {
         return contracts.filter(c => ids.has(c.buildingId || uniqueBuildingByProperty(c)));
     }
     // 統一邏輯: 優先用 buildingId (一致 source of truth)
@@ -62,8 +67,7 @@ export function filterContractsByMode(contracts, mode = getMode()) {
 
 export function filterInvoicesByMode(invoices, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
-    const selected = adminBuildingFilter(mode);
-    if (selected) {
+    if (isReadOnlyAdmin()) {
         const contracts = new Map(mockData.contracts.map(c => [c.id, c]));
         return invoices.flatMap(inv => {
             const contract = inv.contractId ? contracts.get(inv.contractId) : null;
@@ -89,7 +93,7 @@ export function filterInvoicesByMode(invoices, mode = getMode()) {
 
 export function filterMaintenancesByMode(maintenances, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
-    if (adminBuildingFilter(mode)) {
+    if (isReadOnlyAdmin()) {
         return maintenances.filter(m => {
             if (m.buildingId) return ids.has(m.buildingId);
             const named = mockData.buildings.filter(b => b.name === m.propertyName);
@@ -128,7 +132,7 @@ export function filterMaintenancesByMode(maintenances, mode = getMode()) {
 
 export function filterTenantsByMode(tenants, mode = getMode()) {
     const ids = currentModeBuildingIdSet(mode);
-    if (adminBuildingFilter(mode)) {
+    if (isReadOnlyAdmin()) {
         const latestByTenant = new Map();
         for (const c of mockData.contracts) {
             const latest = latestByTenant.get(c.tenant);

@@ -2,8 +2,7 @@
 import { openFormModal, openConfirm, openDetailModal, openModal, showToast, refreshView } from '../utils/ui.js';
 import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
 import { filterContractsByMode, filterTenantsByMode } from '../utils/modeFilter.js';
-import { adminBuildingFilter } from '../utils/adminReadOnly.js';
-import { getMode } from '../utils/appMode.js';
+import { isReadOnlyAdmin } from '../utils/adminReadOnly.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
 import { rowAction, rowActionGroup } from '../utils/rowActions.js';
 import { entityCard } from '../utils/entityCard.js';
@@ -255,7 +254,7 @@ export function showTenantDetails(id) {
     const statusClass = t.status === '居住中' ? 'success' : t.status === '待入住' ? 'warning' : 'info';
 
     // 入住紀錄 — 該租客所有合約（含 active / renewed / terminated），按起始日新→舊
-    const visibleContracts = adminBuildingFilter(getMode())
+    const visibleContracts = isReadOnlyAdmin()
         ? filterContractsByMode(mockData.contracts)
         : mockData.contracts;
     const allContracts = visibleContracts
