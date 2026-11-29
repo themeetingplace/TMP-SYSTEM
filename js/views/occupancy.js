@@ -13,6 +13,7 @@ import { currentModeBuildingIdSet } from '../utils/modeFilter.js';
 import { showPropertyDetails, showCheckinAssignmentForm } from './properties.js';
 import { showContractDetails, confirmTerminate, confirmRenew, confirmSnooze } from './contracts.js';
 import { emptyState } from '../utils/emptyState.js';
+import { buildRenderableOccupancyChains } from '../utils/occupancyContractChains.js';
 
 const START_OFFSET = -1; // 顯示從上個月開始
 const END_OFFSET = 8;    // 最後顯示到「今天 + 8 個月」(e.g. 5月 → 顯示到隔年 1 月) — 每月自動向後滾
@@ -168,50 +169,6 @@ function getBedContracts(bed) {
         .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
 }
 
-// 兩個日期差 N 天內 = 視為接續 (xlsx 匯入 / 同日 / +1 天 都算)
-function daysBetween(d1, d2) {
-    if (!d1 || !d2) return Infinity;
-    const a = new Date(d1).getTime();
-    const b = new Date(d2).getTime();
-    return Math.abs(a - b) / 86400000;
-}
-
-// 把續租鏈合併成一條 chain
-// 合併條件 (滿足任一即合併):
-//   1. parentContractId 直接指向上一份 (走 renew 流程建的)
-//   2. 同租客 + 上一份的 endDate ≈ 下一份的 startDate (≤ 1 天) — xlsx 匯入或手動沒設 parent 也能合
-// 不同租客換人 → 一定不合併
-function buildContractChains(contracts) {
-    const byId = new Map(contracts.map(c => [c.id, c]));
-    // 已成為某條 chain 的 child (避免重複)
-    const consumed = new Set();
-    const chains = [];
-    for (const c of contracts) {
-        if (consumed.has(c.id)) continue;
-        const chain = [c];
-        consumed.add(c.id);
-        // 往後找接續合約
-        let cur = c;
-        while (true) {
-            const next = contracts.find(x => {
-                if (consumed.has(x.id)) return false;
-                if (x.tenant !== cur.tenant) return false;
-                // 條件 1: parent 直連
-                if (x.parentContractId === cur.id) return true;
-                // 條件 2: 日期接續 (差 ≤ 1 天) + 同租客
-                if (cur.endDate && x.startDate && daysBetween(cur.endDate, x.startDate) <= 1) return true;
-                return false;
-            });
-            if (!next) break;
-            chain.push(next);
-            consumed.add(next.id);
-            cur = next;
-        }
-        chains.push(chain);
-    }
-    return chains;
-}
-
 // 渲染「續租鏈」的列 — 同租客接續續租合併成一列
 // chain[0] = 原始合約, chain[chain.length-1] = 最新/當前合約 (操作按鈕對應這個)
 function renderContractRow(bed, chain, months, today, stripeClass, todayStr) {
@@ -316,11 +273,13 @@ function renderVacantRow(bed, months, stripeClass = '') {
 }
 
 function renderRow(bed, months, today, stripeClass = '') {
-    const contracts = getBedContracts(bed);
-    if (contracts.length === 0) return renderVacantRow(bed, months, stripeClass);
+    // renewed 合約雖然不單獨顯示，仍需作為兩期 active 合約之間的續租橋樑。
+    // 例如 A(active) → B(renewed) → C(active) 必須維持同一列。
+    const chains = buildRenderableOccupancyChains(
+        mockData.contracts.filter(c => c.propertyName === bed.name)
+    );
+    if (chains.length === 0) return renderVacantRow(bed, months, stripeClass);
     const todayStr = today.toISOString().slice(0, 10);
-    // 把續租鏈合併成一條 chain — 每條 chain 渲染一列
-    const chains = buildContractChains(contracts);
     return chains
         .map(chain => renderContractRow(bed, chain, months, today, stripeClass, todayStr))
         .join('');
