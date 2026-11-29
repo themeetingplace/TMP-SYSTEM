@@ -16,6 +16,12 @@ assert.doesNotMatch(webhook, /pendingContract![\s\S]{0,800}signed_file_url:\s*ke
 assert.match(contracts, /approve_contract_signature_submission/, '後台必須提供確認簽名的正式歸檔操作');
 assert.match(contracts, /reject_contract_signature_submission/, '後台必須提供退回重傳操作');
 assert.match(contracts, /data-action="preview-signature-submission"/, '後台必須先提供檔案預覽');
+assert.match(contracts, /data-action="ignore-signature-submission"/, '後台必須提供略過不處理操作');
+assert.match(contracts, /function ignoreSignatureSubmission[\s\S]*?reject_contract_signature_submission[\s\S]*?管理員選擇略過不處理/, '略過操作必須留下明確審核備註並移出待處理清單');
+const ignoreHandler = contracts.match(/function ignoreSignatureSubmission[\s\S]*?\n}\n\nfunction /)?.[0] || '';
+assert.ok(ignoreHandler, '必須能讀到略過處理函式');
+assert.doesNotMatch(ignoreHandler, /pushToTenant\(/, '略過不處理不得通知租客重傳');
+assert.doesNotMatch(ignoreHandler, /updateContract\(/, '略過不處理不得把合約改為已簽署');
 assert.match(tenants, /data-action="open-history-contract"/, '入住紀錄合約編號必須可點擊');
 assert.match(tenants, /import\('\.\/contracts\.js'\)[\s\S]*showContractDetails\(contractId\)/, '入住紀錄必須開啟合約詳情');
 

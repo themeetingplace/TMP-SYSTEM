@@ -1,12 +1,13 @@
 // 應用程式版本資訊 — 顯示在 sidebar footer + 「關於」彈窗
 // 改版時更新這裡 + index.html 的 ?v= cache-bust 字串
-export const APP_VERSION = '1.10.32';
-export const APP_BUILD_DATE = '2026-11-23';
+export const APP_VERSION = '1.10.33';
+export const APP_BUILD_DATE = '2026-11-29';
 export const APP_NAME = '聚空間 PMS';
 export const APP_COPYRIGHT = '© 2026 聚空間 THE MEETING PLACE';
 
 // 主要版本紀錄 — 給「關於」彈窗顯示
 export const APP_CHANGELOG = [
+    { version: '1.10.33', date: '2026-11-29', notes: '待確認簽署檔新增「略過不處理」：經二次確認後移出待處理清單並清除暫存檔，不變更合約簽署狀態，也不通知租客重傳；系統保留管理員略過備註供後續查核。' },
     { version: '1.10.32', date: '2026-11-23', notes: '修正九筆租客資料卡在待上傳：清空的日期／時間欄位統一轉為空值，避免資料庫格式錯誤；同一資料表批次失敗時會自動逐筆隔離，正常資料不再被單筆錯誤連帶阻塞，設定頁並顯示各類待上傳筆數。' },
     { version: '1.10.31', date: '2026-11-23', notes: '修正不同帳號仍可能顯示不同住房狀態：單一資料表上傳失敗不再阻擋合約等其他資料上雲，前景會定期完整核對合約清單並移除雲端不存在的本機舊資料；只要仍有待上傳變更，同步狀態會明確顯示錯誤，不再誤亮綠燈。' },
     { version: '1.10.30', date: '2026-11-23', notes: '更新所有 LINE 繳款通知的匯款帳戶：改為合作金庫銀行延平分行、戶名「聚空間租賃管理顧問有限公司」及新帳號；續租、一般繳款與重發通知共用同一份資料。' },

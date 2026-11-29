@@ -4602,6 +4602,14 @@ body[data-role="helper"] .rent-report-action { display: inline-flex !important; 
 .signature-review-meta span { display: inline-flex; align-items: center; gap: 0.22rem; }
 .signature-review-actions { justify-content: flex-end; }
 .signature-review-actions .btn { padding: 0.38rem 0.62rem; font-size: var(--text-xs); }
+.signature-review-actions .signature-review-ignore {
+    color: var(--text-muted);
+    border-color: color-mix(in srgb, var(--text-muted) 45%, var(--border-color));
+}
+.signature-review-actions .signature-review-ignore:hover {
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+}
 .signature-review-loading,
 .signature-review-error {
     margin-bottom: 1rem;

@@ -92,6 +92,9 @@ function signatureReviewHtml(rows) {
                                 <button type="button" class="btn btn-outline" data-action="preview-signature-submission" data-submission-id="${escapeAttr(row.id)}">
                                     <i class="ph ph-eye"></i> 預覽
                                 </button>
+                                <button type="button" class="btn btn-outline signature-review-ignore" data-action="ignore-signature-submission" data-submission-id="${escapeAttr(row.id)}" data-write>
+                                    <i class="ph ph-eye-slash"></i> 略過不處理
+                                </button>
                                 <button type="button" class="btn btn-outline" data-action="reject-signature-submission" data-submission-id="${escapeAttr(row.id)}" data-write>
                                     <i class="ph ph-arrow-counter-clockwise"></i> 退回重傳
                                 </button>
@@ -163,6 +166,9 @@ async function loadSignatureReviewQueue(scope) {
     });
     host.querySelectorAll('[data-action="approve-signature-submission"]').forEach(btn => {
         btn.addEventListener('click', () => approveSignatureSubmission(rows.find(item => item.id === btn.dataset.submissionId), scope));
+    });
+    host.querySelectorAll('[data-action="ignore-signature-submission"]').forEach(btn => {
+        btn.addEventListener('click', () => ignoreSignatureSubmission(rows.find(item => item.id === btn.dataset.submissionId), scope));
     });
     host.querySelectorAll('[data-action="reject-signature-submission"]').forEach(btn => {
         btn.addEventListener('click', () => rejectSignatureSubmission(rows.find(item => item.id === btn.dataset.submissionId), scope));
@@ -238,6 +244,40 @@ function rejectSignatureSubmission(row, scope) {
             } catch (e) {
                 console.error('[signature-review] reject failed', e);
                 showToast(`退回失敗：${e.message}`, 'danger', 6000);
+                return false;
+            }
+        }
+    });
+}
+
+function ignoreSignatureSubmission(row, scope) {
+    if (!row) return;
+    openConfirm({
+        title: '略過這份租客檔案？',
+        message: `略過後，這份檔案會從待確認清單移除並刪除暫存檔。<br><br><strong>不會</strong>將合約 <strong>${esc(row.contract_id)}</strong> 標記為已簽署，也不會通知租客重新上傳。`,
+        confirmLabel: '略過不處理',
+        danger: true,
+        onConfirm: async () => {
+            try {
+                // 沿用 rejected 狀態，但以 review_note 清楚區分「管理員略過」與「退回重傳」。
+                // 不呼叫 pushToTenant，因此租客不會收到重傳通知。
+                const { error: ignoreError } = await supabase.rpc('reject_contract_signature_submission', {
+                    p_submission_id: row.id,
+                    p_note: '管理員選擇略過不處理；未審核簽名、未變更合約狀態、未通知租客'
+                });
+                if (ignoreError) throw ignoreError;
+                const { error: removeError } = await supabase.storage.from(SIGNATURE_REVIEW_BUCKET).remove([row.storage_path]);
+                if (removeError) {
+                    console.warn('[signature-review] ignored file cleanup failed', removeError);
+                    showToast('已略過此紀錄，但暫存檔清除失敗，請稍後再整理 Storage', 'warning', 6000);
+                } else {
+                    showToast(`已略過合約 ${row.contract_id} 的這份檔案`, 'success', 4000);
+                }
+                await loadSignatureReviewQueue(scope);
+                return true;
+            } catch (e) {
+                console.error('[signature-review] ignore failed', e);
+                showToast(`略過失敗：${e.message}`, 'danger', 6000);
                 return false;
             }
         }
