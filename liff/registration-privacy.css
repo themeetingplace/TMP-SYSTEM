@@ -1,0 +1,14 @@
+.privacy-confirmations { min-width: 0; margin: .9rem 0 1rem; padding: .85rem .9rem .7rem; border: 1px solid #e4dfda; border-radius: 12px; background: #fcfaf8; }
+.privacy-confirmations legend { padding: 0 .35rem; font-weight: 700; }
+.privacy-confirmations > p { margin: 0 0 .55rem; color: #625d57; font-size: .83rem; }
+.privacy-disclosure { margin-bottom: .35rem; border-bottom: 1px solid #e4dfda; }
+.privacy-disclosure summary { padding: .35rem 0 .65rem; color: #a7441c; font-weight: 650; cursor: pointer; }
+.privacy-notice-text { padding: .75rem .8rem; border: 1px solid #e4dfda; border-radius: 8px; background: white; color: #42403d; font-size: .87rem; line-height: 1.65; }
+.privacy-notice-text h3 { margin: .9rem 0 .25rem; font-size: .95rem; color: #252923; }
+.privacy-notice-text p { margin: .35rem 0; }
+.privacy-notice-text ol { margin: .35rem 0; padding-inline-start: 1.3rem; }
+.privacy-confirmations .privacy-check { display: flex; gap: .65rem; align-items: flex-start; min-height: 44px; margin: 0; padding: .55rem .1rem; color: #292723; font-size: .91rem; font-weight: 500; line-height: 1.45; cursor: pointer; }
+.privacy-check input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 auto; margin: .12rem 0 0; accent-color: #a7441c; }
+.privacy-check strong { display: block; margin-bottom: .1rem; font-weight: 700; }
+.privacy-check span span { display: block; color: #625d57; font-size: .83rem; }
+.privacy-checks .privacy-check + .privacy-check { border-top: 1px solid #eee9e4; }

@@ -10,10 +10,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.css" rel="stylesheet">
+<link href="./registration-privacy.css" rel="stylesheet">
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"></script>
 <script src="./id-document-ai.js?v=20261104a"></script>
+<script src="./registration-privacy.js"></script>
 <style>
     :root {
         --brand: #ff8859;
@@ -862,6 +864,8 @@ function renderForm(profile) {
                 </div>
             </div>
 
+            ${window.RegistrationPrivacy.render(LANG)}
+
             <div id="msg-area"></div>
 
             <button type="submit" class="submit" id="submitBtn">${t('btnSubmit')}</button>
@@ -885,7 +889,7 @@ function snapshotFormValues() {
     if (!form) return null;
     return {
         ...Object.fromEntries(new FormData(form).entries()),
-        __manualIdFallbackChecked: Boolean(form.elements.manualIdFallback?.checked)
+        __privacyDisclosureOpen: Boolean(form.querySelector('#privacy-disclosure')?.open)
     };
 }
 
@@ -894,13 +898,12 @@ function restoreFormValues(values) {
     const form = document.getElementById('form');
     if (!form) return;
     Object.keys(values).forEach(k => {
-        if (k === '__manualIdFallbackChecked') return;
+        if (k === '__privacyDisclosureOpen') return;
         const el = form.elements[k];
-        if (el && values[k]) el.value = values[k];
+        if (el?.type === 'checkbox') el.checked = true;
+        else if (el && values[k]) el.value = values[k];
     });
-    if (form.elements.manualIdFallback) {
-        form.elements.manualIdFallback.checked = Boolean(values.__manualIdFallbackChecked);
-    }
+    form.querySelector('#privacy-disclosure').open = values.__privacyDisclosureOpen;
     updateManualFallbackVisibility();
 }
 
@@ -1303,6 +1306,7 @@ function blobToBase64(blob) {
 
 async function handleSubmit(profile) {
     const form = document.getElementById('form');
+    const privacyNotice = window.RegistrationPrivacy.collect(form);
     const data = Object.fromEntries(new FormData(form).entries());
     const btn = document.getElementById('submitBtn');
     const msg = document.getElementById('msg-area');
@@ -1365,6 +1369,7 @@ async function handleSubmit(profile) {
                     displayName: profile.displayName,
                     pictureUrl: profile.pictureUrl,
                     form: data,
+                    privacyNotice,
                     idCardFront: idCardFrontB64,
                     idCardBack: idCardBackB64,
                     manualIdFallback,
