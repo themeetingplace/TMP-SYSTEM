@@ -4293,7 +4293,10 @@ body:not([data-role="helper"]) .helper-handbook-nav { display: none; }
     border-radius: var(--radius-md);
     background: var(--bg-secondary);
 }
-.helper-handbook-sheet { width: 100%; }
+.helper-handbook-sheet {
+    width: calc(100% * var(--handbook-zoom, 1));
+    margin-inline: auto;
+}
 .helper-handbook-sheet canvas {
     display: block;
     width: 100%;
@@ -4301,6 +4304,24 @@ body:not([data-role="helper"]) .helper-handbook-nav { display: none; }
     margin-inline: auto;
     background: white;
     box-shadow: var(--shadow-sm);
+}
+@media (min-width: 769px) {
+    .view-section.active:has(> .helper-handbook) { height: 100%; }
+    .helper-handbook {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+    }
+    .helper-handbook-head { flex-shrink: 0; }
+    .helper-handbook-reader {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
+        container-type: size;
+    }
+    .helper-handbook-sheet {
+        width: calc(min(100%, 100cqh * var(--handbook-page-ratio, 16 / 9)) * var(--handbook-zoom, 1));
+    }
 }
 @media (max-width: 530px) {
     .helper-handbook-tools { width: 100%; justify-content: space-between; }

@@ -26,7 +26,7 @@ export function renderHelperTraining() {
                         </button>
                     </div>
                     <select data-handbook-zoom aria-label="手冊縮放">
-                        <option value="100">符合寬度</option>
+                        <option value="100">符合頁面</option>
                         <option value="150">150%</option>
                         <option value="200">200%</option>
                     </select>
@@ -103,6 +103,7 @@ export function initHelperTrainingActions(scope) {
             renderTask = page.render({ canvas, viewport });
             await renderTask.promise;
             if (closed || generation !== revision) return;
+            sheet.style.setProperty('--handbook-page-ratio', canvas.width / canvas.height);
             sheet.replaceChildren(canvas);
             reader.hidden = false;
             reader.scrollTo({ top: 0, left: 0 });
@@ -170,7 +171,7 @@ export function initHelperTrainingActions(scope) {
     next.addEventListener('click', () => drawPage(pageNumber + 1));
     pageSelect.addEventListener('change', () => drawPage(Number(pageSelect.value)));
     find('zoom').addEventListener('change', (event) => {
-        sheet.style.width = `${event.currentTarget.value}%`;
+        sheet.style.setProperty('--handbook-zoom', Number(event.currentTarget.value) / 100);
         reader.scrollTo({ top: 0, left: 0 });
     });
     retry.addEventListener('click', () => pdf ? drawPage(pageNumber) : loadHandbook());
