@@ -1,4 +1,5 @@
 const LIFF_ID = '2010185822-G7D3N3Gw';
+const CONTRACT_ID = 'C576';
 const SUPABASE_KEY = 'sb_publishable__CepJC3ggYmoXBXSx0ETxA_0_RnWJCY';
 const endpoint = document.querySelector('meta[name="signing-pilot-api"]').content;
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/';
@@ -14,13 +15,14 @@ let signedUrl = '';
 let busy = false;
 let pdfjs;
 let chosePaper = false;
+const pdfTasks = new Set();
 
 async function requestPilot(action, values = {}) {
     const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
         cache: 'no-store',
-        body: JSON.stringify({ action, idToken: window.liff.getIDToken(), ...values })
+        body: JSON.stringify({ action, contractId: CONTRACT_ID, idToken: window.liff.getIDToken(), ...values })
     });
     if (!response.ok) {
         const body = await response.json().catch(() => ({}));
@@ -29,7 +31,7 @@ async function requestPilot(action, values = {}) {
     return response;
 }
 
-async function drawPdf(bytes, destination, textDestination) {
+async function drawPdf(bytes, destination, { pageId, textDestination, showLast = false }) {
     pdfjs ||= await import(`${PDFJS}legacy/build/pdf.min.mjs`);
     pdfjs.GlobalWorkerOptions.workerSrc = `${PDFJS}legacy/build/pdf.worker.min.mjs`;
     const task = pdfjs.getDocument({
@@ -39,24 +41,53 @@ async function drawPdf(bytes, destination, textDestination) {
         cMapPacked: true,
         standardFontDataUrl: `${PDFJS}standard_fonts/`
     });
-    try {
-        const pdf = await task.promise;
-        const page = await pdf.getPage(1);
-        const viewport = page.getViewport({ scale: 2.5 });
+    pdfTasks.add(task);
+    const pdf = await task.promise;
+    const select = byId(pageId);
+    const label = byId(`${pageId}-label`);
+    let generation = 0;
+    let activeRender;
+
+    async function render(number) {
+        const current = ++generation;
+        activeRender?.cancel();
+        const page = await pdf.getPage(number);
+        if (current !== generation) return;
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(2.5, 1800 / Math.max(base.width, base.height)) });
         const canvas = document.createElement('canvas');
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         canvas.setAttribute('role', 'img');
-        canvas.setAttribute('aria-label', textDestination ? '續租測試合約內容' : '附手寫簽名的測試合約');
-        await page.render({ canvas, viewport }).promise;
+        canvas.setAttribute('aria-label', `測試合約第 ${number} 頁`);
+        activeRender = page.render({ canvas, viewport });
+        await activeRender.promise;
+        if (current !== generation) return;
         destination.replaceChildren(canvas);
+        const scroller = destination.closest('.paper-scroll');
+        scroller?.scrollTo({ top: 0, left: 0 });
         if (textDestination) {
             const text = await page.getTextContent();
-            textDestination.textContent = text.items.map(item => item.str + (item.hasEOL ? '\n' : '')).join('');
+            if (current === generation) {
+                textDestination.textContent = text.items.map(item => item.str + (item.hasEOL ? '\n' : '')).join('');
+            }
         }
-    } finally {
-        await task.destroy();
     }
+
+    const initial = showLast ? pdf.numPages : 1;
+    select.replaceChildren(...Array.from({ length: pdf.numPages }, (_, index) => {
+        const number = index + 1;
+        return new Option(`${number} / ${pdf.numPages}`, String(number));
+    }));
+    select.value = String(initial);
+    await render(initial);
+    label.hidden = pdf.numPages < 2;
+    select.onchange = () => {
+        void render(Number(select.value)).catch(error => {
+            if (error.name === 'RenderingCancelledException') return;
+            destination.textContent = '無法顯示這一頁，請切換頁碼重試。';
+        });
+    };
 }
 
 function showStep(step) {
@@ -176,7 +207,7 @@ submit.addEventListener('click', async () => {
         showStep('done');
         status.hidden = true;
         try {
-            await drawPdf(await pdf.arrayBuffer(), byId('signed-view'));
+            await drawPdf(await pdf.arrayBuffer(), byId('signed-view'), { pageId: 'signed-page', showLast: true });
         } catch {
             byId('signed-view').hidden = true;
         }
@@ -187,8 +218,10 @@ submit.addEventListener('click', async () => {
         updateSubmit();
     }
 });
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', event => {
+    if (event.persisted) return;
     if (signedUrl) URL.revokeObjectURL(signedUrl);
+    for (const task of pdfTasks) void task.destroy().catch(() => {});
 });
 
 async function startPilot() {
@@ -200,13 +233,15 @@ async function startPilot() {
         if (!window.liff) throw new Error('暫時無法連線 LINE，請重新開啟連結。');
         await window.liff.init({ liffId: LIFF_ID });
         if (!window.liff.isLoggedIn()) {
-            window.liff.login();
+            window.liff.login({ redirectUri: new URL('/liff/signing-pilot/', location.origin).href });
             return;
         }
         const response = await requestPilot('review');
         contractHash = response.headers.get('X-Contract-SHA256') || '';
         if (!contractHash) throw new Error('暫時無法確認合約版本，請重試。');
-        await drawPdf(await response.arrayBuffer(), byId('contract-sheet'), byId('contract-text'));
+        await drawPdf(await response.arrayBuffer(), byId('contract-sheet'), {
+            pageId: 'contract-page', textDestination: byId('contract-text')
+        });
         byId('access').hidden = true;
         byId('flow').hidden = false;
         showStep('review');

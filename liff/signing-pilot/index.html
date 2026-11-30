@@ -35,7 +35,7 @@
 
             <section id="review" class="panel" aria-labelledby="review-title">
                 <h1 id="review-title" tabindex="-1">續租測試合約</h1>
-                <p class="caption">DEMO-001 · 僅供流程測試</p>
+                <p class="caption">C576 · 僅供流程測試</p>
                 <div class="paper">
                     <div class="paper-tools">
                         <span>合約預覽</span>
@@ -44,6 +44,7 @@
                     <div id="contract-view" class="paper-scroll" tabindex="0" role="region" aria-label="完整測試合約">
                         <div id="contract-sheet" class="sheet"></div>
                     </div>
+                    <label class="pdf-page" id="contract-page-label" hidden>頁碼 <select id="contract-page"></select></label>
                     <details>
                         <summary>閱讀純文字版</summary>
                         <div id="contract-text" class="contract-text"></div>
@@ -58,7 +59,7 @@
 
             <section id="sign" class="panel" aria-labelledby="sign-title" hidden>
                 <h1 id="sign-title" tabindex="-1">在手機上簽名</h1>
-                <p class="caption">續租測試合約 DEMO-001</p>
+                <p class="caption">測試合約 C576</p>
                 <label class="consent">
                     <input id="consent" type="checkbox">
                     <span>我已閱讀這份測試合約，並同意使用電子方式簽署。</span>
@@ -83,8 +84,9 @@
                 <h1 id="done-title" tabindex="-1">測試簽署完成</h1>
                 <p>已產生附有你剛才簽名的測試副本。</p>
                 <div id="signed-view" class="paper-scroll signed-view" tabindex="0" role="region" aria-label="已簽測試合約"></div>
+                <label class="pdf-page" id="signed-page-label" hidden>頁碼 <select id="signed-page"></select></label>
                 <div class="actions">
-                    <a id="download" class="button primary" download="DEMO-001-signed.pdf">下載 PDF 副本</a>
+                    <a id="download" class="button primary" download="C576-test-signed.pdf">下載 PDF 副本</a>
                     <a id="open-copy" class="text-button" target="_blank" rel="noopener">開啟 PDF</a>
                 </div>
             </section>

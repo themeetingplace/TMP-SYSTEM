@@ -729,12 +729,36 @@ function withTimeout(promise, ms, label) {
     ]);
 }
 
+function isSigningPilotEntry(href) {
+    const entry = new URL(href);
+    if (entry.searchParams.get('signing-pilot') === '1') return true;
+    const state = entry.searchParams.get('liff.state');
+    if (!state) return false;
+    try {
+        const target = new URL(state, entry.origin + '/liff/');
+        if (target.origin !== entry.origin) return false;
+        return /^\/(?:liff\/)?signing-pilot\/?$/.test(target.pathname)
+            || (target.pathname === '/liff/' && target.searchParams.get('signing-pilot') === '1');
+    } catch {
+        return false;
+    }
+}
+
 async function main() {
+    const openSigningPilot = isSigningPilotEntry(location.href);
     initLangSwitch();
+    if (openSigningPilot) {
+        document.getElementById('lang-switch').hidden = true;
+        document.getElementById('loading-text').textContent = '正在開啟手機簽署測試…';
+    }
     try {
         // 逾時 30s (不是 12s): OAuth 跳轉回來時 liff.init 要拿授權碼換 token,
         // Android in-app 瀏覽器這步比 iOS 慢, 12s 常常還沒換完就誤判 timeout。
         await withTimeout(liff.init({ liffId: LIFF_ID }), 30000, 'LIFF 初始化');
+        if (openSigningPilot) {
+            location.replace('/liff/signing-pilot/');
+            return;
+        }
         // 用戶沒手動選過 → 用 LINE 系統語言當預設
         if (!localStorage.getItem('tmp-liff-lang')) {
             const liffLang = (liff.getLanguage() || '').toLowerCase();
@@ -753,6 +777,10 @@ async function main() {
         const profile = await withTimeout(liff.getProfile(), 20000, '取得 LINE 個人資料');
         renderForm(profile);
     } catch (e) {
+        if (openSigningPilot) {
+            document.getElementById('root').innerHTML = '<a class="submit" href="/liff/signing-pilot/">開啟手機簽署測試</a>';
+            return;
+        }
         const code = e.code || e.name || '(no code)';
         const msg  = e.message || String(e);
         showError({ key: 'errLiffInit', vars: { msg, code, url: location.href } });
