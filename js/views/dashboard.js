@@ -19,7 +19,7 @@ import {
     markNotificationRead,
     markNotificationsRead
 } from '../utils/tenantRegistrationNotifications.js';
-import { confirmTerminate } from './contracts.js';
+import { confirmTerminate, renderSignatureReviewQueue } from './contracts.js';
 
 // 提取館別名稱（例如：聚空間 - 松山館 R1-A → 松山館）
 // ⚠ fullName 可能是 null (維修單物件改非必填後, 公共空間報修無 propertyName) → 一律先轉字串防炸
@@ -452,6 +452,7 @@ export function renderDashboard() {
     const isHelper = false;
     return `
         ${tenantRegistrationAlert}
+        ${renderSignatureReviewQueue()}
         ${checkBanner}
         <div class="metrics-grid${isHelper ? ' metrics-grid--3col' : ''}">
             <a href="${isHelper ? '#occupancy' : '#properties'}" class="card metric-card metric-link" title="點擊前往${isHelper ? '房況一覽' : '物件管理'}">

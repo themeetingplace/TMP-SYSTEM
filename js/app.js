@@ -9,7 +9,7 @@ import { renderManagedLeads, initManagedLeadsActions } from './views/managed-lea
 import { initModeSwitcher } from './utils/sidebarRender.js';
 import { getMode, applyModeAttribute } from './utils/appMode.js';
 import { promptRenewalAuditIfNeeded, promptBundleAuditIfNeeded } from './utils/renewalAudit.js';
-import { renderContracts, initContractActions } from './views/contracts.js';
+import { renderContracts, initContractActions, initSignatureReviewQueue } from './views/contracts.js';
 import { renderFinance, initFinanceActions } from './views/finance.js';
 import { renderUnsettled, initUnsettledActions } from './views/unsettled.js';
 import { renderExpenses, initExpensesActions } from './views/expenses.js';
@@ -81,6 +81,7 @@ function renderHome() {
 }
 function initHome(scope) {
     if (window.__currentRole === 'helper') return initHelperDashboardActions(scope);
+    return initSignatureReviewQueue(scope, { onDashboard: true });
 }
 const routes = {
     dashboard:     { title: '首頁',         group: '總覽', render: renderHome, init: initHome },

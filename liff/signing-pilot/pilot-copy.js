@@ -78,7 +78,7 @@ const liveText = {
     confirmTitle: ['確認簽署內容', 'Review your signed lease'],
     consent: ['我已閱讀本合約，並同意以電子方式簽署及送出。', 'I have read this lease and agree to sign and submit it electronically.'],
     doneTitle: ['已送出簽署檔', 'Signed lease submitted'],
-    doneHint: ['我們已收到您的簽署檔，您可以下載 PDF 副本留存。', 'We received your signed lease. You can download a PDF copy for your records.'],
+    doneHint: ['我們已收到您的簽署檔，將確認後歸檔。您可以下載 PDF 副本留存。', 'We received your signed lease and will review it before filing it. You can download a PDF copy for your records.'],
     doneLabel: ['已簽署的合約', 'Signed lease'],
     pageNumber: [number => `合約第 ${number} 頁`, number => `Lease, page ${number}`],
     accessFailed: ['暫時無法開啟簽署頁面，請重試。', 'The signing page could not open. Please try again.'],

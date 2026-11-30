@@ -39,6 +39,10 @@ function canReviewContractSignatures() {
     return window.__currentRole === 'owner';
 }
 
+export function renderSignatureReviewQueue() {
+    return canReviewContractSignatures() ? '<div id="signature-review-queue" aria-live="polite"></div>' : '';
+}
+
 export function canSendLeaseForSigning(contract) {
     return !!contract && ['cohousing', 'managed-tenant'].includes(contract.contractType || 'cohousing') &&
         !contract.signedFileUrl && !contract.terminatedDate && contract.renewalState !== 'terminated' &&
@@ -69,7 +73,7 @@ function signatureReviewHtml(rows) {
                 <div>
                     <span class="signature-review-kicker">簽署檔確認</span>
                     <h2 id="signature-review-title"><i class="ph ph-signature"></i> 待確認簽署檔 <strong>${rows.length}</strong></h2>
-                    <p>先預覽租客回傳的檔案；確認有簽名後，才會正式歸檔並將合約標記為已簽署。</p>
+                    <p>預覽租客送出的簽署檔後，按「確認有簽名」即可歸檔至該合約。</p>
                 </div>
                 <button type="button" class="btn btn-outline" data-action="refresh-signature-reviews" title="重新載入待確認簽署檔">
                     <i class="ph ph-arrow-clockwise"></i> 重新整理
@@ -137,24 +141,57 @@ async function expireOldSignatureSubmissions(rows) {
     return rows.filter(row => !expiredIds.has(row.id));
 }
 
-async function loadSignatureReviewQueue(scope) {
+export function initSignatureReviewQueue(scope, { onDashboard = false } = {}) {
     const host = scope?.querySelector('#signature-review-queue');
     if (!host || !canReviewContractSignatures()) return;
-    host.innerHTML = '<div class="card signature-review-loading"><i class="ph ph-circle-notch"></i> 正在載入待確認簽署檔…</div>';
-    const { data, error } = await supabase.from('contract_signature_submissions')
-        .select('*')
-        .eq('status', 'pending')
-        .order('submitted_at', { ascending: true });
-    if (error) {
-        console.error('[signature-review] load failed', error);
-        host.innerHTML = `<div class="card signature-review-error"><i class="ph ph-warning-circle"></i> 無法載入待確認簽署檔：${esc(error.message)}</div>`;
-        return;
-    }
-    const rows = await expireOldSignatureSubmissions(data || []);
-    host.innerHTML = signatureReviewHtml(rows);
-    if (!rows.length) return;
+    const mode = getMode();
+    let renderedHtml = '';
+    let latestRequest = 0;
 
-    host.querySelector('[data-action="refresh-signature-reviews"]')?.addEventListener('click', () => loadSignatureReviewQueue(scope));
+    async function reload() {
+        if (!host.isConnected || !canReviewContractSignatures()) return;
+        const request = ++latestRequest;
+        const { data, error } = await supabase.from('contract_signature_submissions')
+            .select('id,contract_id,tenant_id,storage_path,original_file_name,file_size,submitted_at')
+            .eq('status', 'pending')
+            .order('submitted_at', { ascending: true });
+        if (request !== latestRequest || !host.isConnected) return;
+        if (error) {
+            console.error('[signature-review] load failed', error);
+            if (!onDashboard) {
+                host.innerHTML = `<div class="card signature-review-error"><i class="ph ph-warning-circle"></i> 無法載入待確認簽署檔：${esc(error.message)}</div>`;
+                renderedHtml = host.innerHTML;
+            }
+            return;
+        }
+        const scopedContracts = new Set(filterContractsByMode(mockData.contracts, mode).map(contract => contract.id));
+        const pending = (data || []).filter(row => scopedContracts.has(row.contract_id));
+        const rows = onDashboard ? pending : await expireOldSignatureSubmissions(pending);
+        if (request !== latestRequest || !host.isConnected) return;
+        const html = signatureReviewHtml(rows);
+        if (html === renderedHtml) return;
+        renderedHtml = html;
+        host.innerHTML = html;
+        bindSignatureReviewActions(host, rows, reload);
+    }
+
+    void reload();
+    if (!onDashboard) return;
+
+    // 首頁開著時輕量更新；切頁後停止，背景分頁也不查詢。
+    const refreshVisibleQueue = () => {
+        if (document.visibilityState === 'visible') void reload();
+    };
+    const timer = window.setInterval(refreshVisibleQueue, 60_000);
+    window.addEventListener('focus', refreshVisibleQueue);
+    return () => {
+        window.clearInterval(timer);
+        window.removeEventListener('focus', refreshVisibleQueue);
+    };
+}
+
+function bindSignatureReviewActions(host, rows, reload) {
+    host.querySelector('[data-action="refresh-signature-reviews"]')?.addEventListener('click', reload);
     host.querySelectorAll('[data-action="preview-signature-submission"]').forEach(btn => {
         btn.addEventListener('click', async () => {
             const row = rows.find(item => item.id === btn.dataset.submissionId);
@@ -173,19 +210,18 @@ async function loadSignatureReviewQueue(scope) {
         });
     });
     host.querySelectorAll('[data-action="approve-signature-submission"]').forEach(btn => {
-        btn.addEventListener('click', () => approveSignatureSubmission(rows.find(item => item.id === btn.dataset.submissionId), scope));
+        btn.addEventListener('click', () => approveSignatureSubmission(rows.find(item => item.id === btn.dataset.submissionId)));
     });
     host.querySelectorAll('[data-action="ignore-signature-submission"]').forEach(btn => {
-        btn.addEventListener('click', () => ignoreSignatureSubmission(rows.find(item => item.id === btn.dataset.submissionId), scope));
+        btn.addEventListener('click', () => ignoreSignatureSubmission(rows.find(item => item.id === btn.dataset.submissionId), reload));
     });
     host.querySelectorAll('[data-action="reject-signature-submission"]').forEach(btn => {
-        btn.addEventListener('click', () => rejectSignatureSubmission(rows.find(item => item.id === btn.dataset.submissionId), scope));
+        btn.addEventListener('click', () => rejectSignatureSubmission(rows.find(item => item.id === btn.dataset.submissionId), reload));
     });
 }
 
-function approveSignatureSubmission(row, scope) {
+function approveSignatureSubmission(row) {
     if (!row) return;
-    const contract = mockData.contracts.find(c => c.id === row.contract_id);
     const ext = (String(row.storage_path || '').split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
     const prefix = String(row.storage_path).split('/').at(-1).startsWith('online_') ? 'online-signed' : 'signed';
     const finalPath = `${prefix}_${row.contract_id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
@@ -205,9 +241,11 @@ function approveSignatureSubmission(row, scope) {
                     await supabase.storage.from(SIGNATURE_REVIEW_BUCKET).move(finalPath, row.storage_path);
                     throw approveError;
                 }
-                if (contract) store.updateContract(contract.id, { signedFileUrl: finalPath, status: '已簽署' });
+                // 歸檔 RPC 已更新雲端。同步本機欄位即可，避免再推一次完整合約。
+                const contract = mockData.contracts.find(c => c.id === row.contract_id);
+                if (contract) Object.assign(contract, { signedFileUrl: finalPath, status: '已簽署' });
                 showToast(`✅ 合約 ${row.contract_id} 的簽署檔已確認並正式歸檔`, 'success', 5000);
-                await loadSignatureReviewQueue(scope);
+                refreshView();
                 return true;
             } catch (e) {
                 console.error('[signature-review] approve failed', e);
@@ -218,7 +256,7 @@ function approveSignatureSubmission(row, scope) {
     });
 }
 
-function rejectSignatureSubmission(row, scope) {
+function rejectSignatureSubmission(row, reload) {
     if (!row) return;
     const contract = mockData.contracts.find(c => c.id === row.contract_id);
     const tenant = mockData.tenants.find(t => t.id === row.tenant_id)
@@ -248,7 +286,7 @@ function rejectSignatureSubmission(row, scope) {
                     }
                 }
                 showToast(`已退回合約 ${row.contract_id} 的簽署檔`, 'success', 4000);
-                await loadSignatureReviewQueue(scope);
+                await reload();
                 return true;
             } catch (e) {
                 console.error('[signature-review] reject failed', e);
@@ -259,7 +297,7 @@ function rejectSignatureSubmission(row, scope) {
     });
 }
 
-function ignoreSignatureSubmission(row, scope) {
+function ignoreSignatureSubmission(row, reload) {
     if (!row) return;
     openConfirm({
         title: '略過這份租客檔案？',
@@ -282,7 +320,7 @@ function ignoreSignatureSubmission(row, scope) {
                 } else {
                     showToast(`已略過合約 ${row.contract_id} 的這份檔案`, 'success', 4000);
                 }
-                await loadSignatureReviewQueue(scope);
+                await reload();
                 return true;
             } catch (e) {
                 console.error('[signature-review] ignore failed', e);
@@ -666,7 +704,6 @@ export function renderContracts() {
             + rowAction({ action: 'download', id: c.id, icon: 'ph-download', title: '下載合約 PDF', label: '下載 PDF', className: 'contract-action' })
             + (!isArchived && canReviewContractSignatures() && canSendLeaseForSigning(c)
                 ? rowAction({ action: 'send-line', id: c.id, icon: 'ph-paper-plane-tilt', title: 'LINE 寄送電子簽署連結', label: 'LINE 寄合約', className: 'contract-action' })
-                    + rowAction({ action: 'create-signing-link', id: c.id, icon: 'ph-signature', title: '建立電子簽署連結', label: '電子簽署連結', className: 'contract-action' })
                 : '')
             + signedButton
             + rowAction({ action: 'delete', id: c.id, icon: 'ph-trash', title: '刪除', label: '刪除', variant: 'danger', className: 'contract-action' });
@@ -758,7 +795,7 @@ export function renderContracts() {
     }).join('');
 
     return `
-        <div id="signature-review-queue" aria-live="polite"></div>
+        ${renderSignatureReviewQueue()}
         <div class="metrics-grid">
             <div class="card metric-card"><div class="metric-header"><span>進行中合約</span><div class="metric-icon success"><i class="ph ph-file-text"></i></div></div><div class="metric-value">${activeCount}</div><div class="metric-subtext">含即將到期/待決策</div></div>
             <div class="card metric-card ${decisionCount > 0 ? 'highlight-danger' : ''}"><div class="metric-header"><span>待決策</span><div class="metric-icon danger"><i class="ph ph-warning-circle"></i></div></div><div class="metric-value" style="color: ${decisionCount > 0 ? 'var(--color-danger)' : 'var(--text-main)'};">${decisionCount}</div><div class="metric-subtext">需要續租 / 退租決定</div></div>
@@ -1977,37 +2014,9 @@ async function prepareOnlineSigningLink(id, resend = true) {
         if (url.origin !== location.origin || url.pathname !== '/liff/signing-pilot/' || !inviteId || url.searchParams.get('invite') !== inviteId) {
             throw new Error('簽署連結網址不正確');
         }
-        return { contract, message, url, inviteId };
+        return { contract, message, inviteId };
     } finally {
         if (stagedPath) await bucket.remove([stagedPath]).catch(() => {});
-    }
-}
-
-async function createOnlineSigningLink(id, button) {
-    if (!canReviewContractSignatures()) return;
-    button.disabled = true;
-    try {
-        const { contract, url } = await prepareOnlineSigningLink(id);
-        openModal({
-            title: `電子簽署連結 · ${esc(id)}`,
-            bodyHtml: `<p>此連結限 ${esc(contract.tenant)} 綁定的 LINE 帳號使用，有效時間為 24 小時。</p>
-                <input type="url" readonly aria-label="電子簽署連結" value="${escapeAttr(url.href)}" style="width:100%;margin-top:.65rem;">`,
-            footerHtml: '<button type="button" class="btn btn-primary" data-copy-signing-link>複製連結</button>',
-            onMount: overlay => {
-                overlay.querySelector('[data-copy-signing-link]').addEventListener('click', async () => {
-                    try {
-                        await navigator.clipboard.writeText(url.href);
-                        showToast('已複製電子簽署連結', 'success');
-                    } catch {
-                        overlay.querySelector('[type="url"]').select();
-                    }
-                });
-            }
-        });
-    } catch (error) {
-        showToast(`建立簽署連結失敗：${String(error.message || error)}`, 'danger', 7000);
-    } finally {
-        button.disabled = false;
     }
 }
 
@@ -2278,7 +2287,7 @@ export function confirmSnooze(id) {
 }
 
 export function initContractActions(scope) {
-    loadSignatureReviewQueue(scope);
+    initSignatureReviewQueue(scope);
 
     // 新增合約 → 走統一的「新增入住」流程 (建合約+帳單+床位+租客+checkin 一氣呵成)
     scope.querySelector('#btn-new-contract')?.addEventListener('click', () => showCheckinAssignmentForm());
@@ -2647,7 +2656,6 @@ export function initContractActions(scope) {
             if (action === 'edit') showContractForm(c);
             if (action === 'download') downloadContractPdf(id);
             if (action === 'send-line') sendContractToLine(id);
-            if (action === 'create-signing-link') void createOnlineSigningLink(id, e.currentTarget);
             if (action === 'view-signed') openSignedFile(c);
             if (action === 'upload-signed') uploadSignedFile(id);
             if (action === 'delete') confirmDelete(id);
