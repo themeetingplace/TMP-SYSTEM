@@ -3,9 +3,12 @@ import { readFile } from 'node:fs/promises';
 
 const pageSource = await readFile(new URL('../contract-download/index.html', import.meta.url), 'utf8');
 const contractsSource = await readFile(new URL('../js/views/contracts.js', import.meta.url), 'utf8');
+const signingPage = await readFile(new URL('../liff/signing-pilot/index.html', import.meta.url), 'utf8');
+const signingScript = await readFile(new URL('../liff/signing-pilot/pilot.js', import.meta.url), 'utf8');
 
-assert.match(contractsSource, /new URL\('\/contract-download\/', window\.location\.origin\)/, '前端必須先將 signed URL 包成預覽下載頁');
-assert.match(contractsSource, /fileUrl: downloadPageUrl\.toString\(\)/, '即使 Edge Function 尚未更新也必須傳送下載頁連結');
+assert.match(contractsSource, /signingInviteId: inviteId/, '新寄出的租約須使用簽署連結');
+assert.match(signingScript, /get\('X-Signing-Result'\) === 'submitted'[\s\S]+?showSubmittedCopy\(signedUrl, \(\) => response\.arrayBuffer\(\)\)/, '已送出的合約重新開啟須顯示同一份簽署檔');
+assert.match(signingPage, /id="download"[^>]*>下載 PDF 副本</, '簽署完成頁須提供 PDF 下載');
 
 assert.match(pageSource, /id="download-button"[^>]*>下載 PDF</, '下載頁必須有醒目的下載 PDF 主按鈕');
 assert.match(pageSource, /id="pdf-preview"/, '下載頁開啟後必須立即顯示 PDF 內容');

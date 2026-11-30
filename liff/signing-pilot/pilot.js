@@ -460,15 +460,8 @@ submit.addEventListener('click', async () => {
             hash: contractHash, previewHash: preview.hash, consent: consent.checked, values: Object.fromEntries(values)
         });
         const { url } = await response.json();
-        byId('download').href = downloadUrl(url, invite === null ? 'C576-test-signed.pdf' : `${leaseNumber}-signed.pdf`);
-        byId('open-copy').href = url;
-        showStep('done');
         status.hidden = true;
-        try {
-            await drawPdf(await preview.pdf.arrayBuffer(), byId('signed-view'), { pageId: 'signed-page' });
-        } catch {
-            byId('signed-view').hidden = true;
-        }
+        await showSubmittedCopy(url, () => preview.pdf.arrayBuffer());
         preview.view.dispose();
         preview = undefined;
         values.clear();
@@ -491,6 +484,20 @@ function downloadUrl(url, filename) {
     return link.href;
 }
 
+async function showSubmittedCopy(url, readBytes) {
+    byId('download').href = downloadUrl(url, invite === null ? 'C576-test-signed.pdf' : `${leaseNumber}-signed.pdf`);
+    byId('open-copy').href = url;
+    byId('access').hidden = true;
+    byId('flow').hidden = false;
+    showStep('done');
+    const viewer = byId('signed-view');
+    try {
+        await drawPdf(await readBytes(), viewer, { pageId: 'signed-page' });
+    } catch {
+        viewer.hidden = true;
+    }
+}
+
 async function startPilot() {
     const status = byId('access-status');
     const retry = byId('access-retry');
@@ -506,14 +513,20 @@ async function startPilot() {
             return;
         }
         const response = await requestPilot('review-form');
-        contractHash = response.headers.get('X-Contract-SHA256') || '';
-        const layoutHeader = response.headers.get('X-Pilot-Layout');
-        if (!contractHash || !layoutHeader) throw new PilotError('layoutUnavailable');
         if (invite !== null) {
             leaseNumber = response.headers.get('X-Signing-Contract');
             if (!leaseNumber) throw new PilotError('layoutUnavailable');
             writeText(byId('lease-caption'), 'contractCaption', leaseNumber);
+            if (response.headers.get('X-Signing-Result') === 'submitted') {
+                const signedUrl = response.headers.get('X-Signed-PDF-URL');
+                if (!signedUrl) throw new PilotError('layoutUnavailable');
+                await showSubmittedCopy(signedUrl, () => response.arrayBuffer());
+                return;
+            }
         }
+        contractHash = response.headers.get('X-Contract-SHA256') || '';
+        const layoutHeader = response.headers.get('X-Pilot-Layout');
+        if (!contractHash || !layoutHeader) throw new PilotError('layoutUnavailable');
         ({ fields, pageSize } = JSON.parse(decodeURIComponent(layoutHeader)));
         const printUrl = response.headers.get('X-Pilot-Print-URL');
         byId('print-copy').href = downloadUrl(printUrl, invite === null ? 'C576-test-print.pdf' : `${leaseNumber}-print.pdf`);

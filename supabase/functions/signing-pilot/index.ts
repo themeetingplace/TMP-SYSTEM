@@ -35,7 +35,8 @@ type LeaseRecord = Record<typeof LEASE_TERM_FIELDS[number], string | number | nu
     id: string; tenant: string; property_id: string; building_id: string; contract_type: string; updated_at: string;
     status: string; signed_file_url: string | null; terminated_date: string | null; renewal_state: string;
 };
-type Invitation = { id: string; contract_id: string; tenant_id: string; line_user_id: string; contract_updated_at: string; lease_terms: LeaseTerms | null; source_sha256: string; expires_at: string; submitted_at: string | null };
+type Invitation = { id: string; contract_id: string; tenant_id: string; line_user_id: string; contract_updated_at: string; lease_terms: LeaseTerms | null; source_sha256: string; expires_at: string; submitted_at: string | null; signed_sha256: string | null };
+type SignatureSubmission = { storage_path: string; final_storage_path: string | null; status: 'pending' | 'approved' };
 type Kind = 'text' | 'address' | 'tel' | 'email' | 'date' | 'signature';
 type Box = readonly [left: number, top: number, width: number, height: number];
 type Field = { id: string; label: string; labelEn: string; page: number; kind: Kind; box: Box; required?: boolean; max?: number; dateParts?: readonly [number, number][] };
@@ -65,7 +66,7 @@ function pilotHeaders() {
         'Access-Control-Allow-Origin': PORTAL_ORIGIN,
         'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info',
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Expose-Headers': 'X-Contract-SHA256, X-Pilot-Layout, X-Pilot-Print-URL, X-Pilot-Preview-SHA256, X-Signing-Contract',
+        'Access-Control-Expose-Headers': 'X-Contract-SHA256, X-Pilot-Layout, X-Pilot-Print-URL, X-Pilot-Preview-SHA256, X-Signing-Contract, X-Signing-Result, X-Signed-PDF-URL',
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
         'Vary': 'Origin',
@@ -161,12 +162,17 @@ async function signedStorageUrl(path: string, expiresIn = DOWNLOAD_TTL) {
     return new URL(`/storage/v1${signedURL}`, SUPABASE_URL).href;
 }
 
-async function pdfDownloadUrl(path: string, bytes: ArrayBuffer) {
-    const existing = await signedStorageUrl(path);
+async function pdfDownloadUrl(path: string, bytes: ArrayBuffer, invitation?: Invitation) {
+    const sign = () => {
+        const expiresIn = invitation ? invitationSecondsLeft(invitation) : DOWNLOAD_TTL;
+        if (!(expiresIn > 0)) throw new Error('Signing link expired');
+        return signedStorageUrl(path, expiresIn);
+    };
+    const existing = await sign();
     if (existing) return existing;
     // The content hash names the object. Concurrent retries can sign the same PDF.
     await storageRequest(`signing-pilot/${path}`, 'POST', bytes, 'application/pdf');
-    const uploaded = await signedStorageUrl(path);
+    const uploaded = await sign();
     if (!uploaded) throw new Error('Pilot download unavailable');
     return uploaded;
 }
@@ -442,6 +448,48 @@ async function recordSignedLease(invitation: Invitation, hash: string, bytes: Ar
     return await response.json() === true;
 }
 
+function invitationSecondsLeft(invitation: Invitation) {
+    return Math.floor((Date.parse(invitation.expires_at) - Date.now()) / 1000);
+}
+
+function expiredInvitation() {
+    return failure(410, '簽署連結已過期，請在 LINE 聯繫小編。', 'This signing link has expired. Please message our team on LINE.');
+}
+
+async function submittedLeaseCopy(invitation: Invitation, asPdf: boolean) {
+    const hash = invitation.signed_sha256;
+    const day = Math.floor(Date.parse(invitation.submitted_at ?? '') / (DOWNLOAD_TTL * 1000));
+    if (!hash || !/^[a-f0-9]{64}$/.test(hash) || !Number.isFinite(day)) throw new Error('Signed PDF record unavailable');
+
+    const [submission] = await rows<SignatureSubmission>('contract_signature_submissions', {
+        id: `eq.${invitation.id}`, contract_id: `eq.${invitation.contract_id}`, status: 'in.(pending,approved)',
+        select: 'storage_path,final_storage_path,status',
+    });
+    if (!submission) {
+        return failure(409, '這份簽署檔目前無法查看，請在 LINE 聯繫小編。', 'This signed copy is no longer available. Please message our team on LINE.');
+    }
+
+    const path = `copies/${day}-${hash}.pdf`;
+    // 使用送出時的副本，讓下載網址在管理員移動待審檔後仍能使用。
+    let pdf = await readPdf(`/storage/v1/object/authenticated/signing-pilot/${path}`).catch(() => null);
+    if (!pdf) {
+        const pendingPath = `pending-signatures/${invitation.contract_id}/online_${invitation.id}_${hash}.pdf`;
+        const archivedPath = submission.final_storage_path;
+        const storedPath = submission.status === 'approved' && archivedPath?.startsWith(`online-signed_${invitation.contract_id}_`) && /^[\w-]+\.pdf$/.test(archivedPath)
+            ? archivedPath : pendingPath;
+        if (submission.status === 'pending' && submission.storage_path !== pendingPath) throw new Error('Signed PDF location does not match');
+        pdf = await readPdf(`/storage/v1/object/authenticated/contract-pdfs/${storedPath}`);
+    }
+    if (pdf.hash !== hash) throw new Error('Signed PDF does not match the submitted copy');
+    if (!(invitationSecondsLeft(invitation) > 0)) return expiredInvitation();
+    const url = await pdfDownloadUrl(path, pdf.bytes, invitation);
+    if (!asPdf) return Response.json({ url }, { headers: pilotHeaders() });
+    return new Response(pdf.bytes, { headers: {
+        ...pilotHeaders(), 'Content-Type': 'application/pdf', 'X-Signing-Contract': invitation.contract_id,
+        'X-Signing-Result': 'submitted', 'X-Signed-PDF-URL': url,
+    } });
+}
+
 async function handler(request: Request) {
     if (request.headers.get('origin') !== PORTAL_ORIGIN) return failure(403, '請從聚空間的簽署測試頁進入。', 'Please open The Meeting Place signing page.');
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: pilotHeaders() });
@@ -473,15 +521,20 @@ async function handler(request: Request) {
             if (!invitation || invitation.line_user_id !== identity.sub) {
                 return failure(403, '請使用簽署連結指定的 LINE 帳號。', 'Please use the LINE account that received this signing link.');
             }
-            if (Date.parse(invitation.expires_at) <= Date.now()) {
-                return failure(410, '簽署連結已過期，請在 LINE 聯繫小編。', 'This signing link has expired. Please message our team on LINE.');
+            if (!(invitationSecondsLeft(invitation) > 0)) return expiredInvitation();
+            const [tenant] = await rows<{ line_user_id: string }>('tenants', { id: `eq.${invitation.tenant_id}`, select: 'line_user_id' });
+            if (tenant?.line_user_id !== identity.sub) {
+                return failure(403, '此合約的 LINE 綁定已變更，請聯繫小編。', 'The LINE account for this lease changed. Please message our team on LINE.');
             }
-            if (invitation.submitted_at && body.action !== 'sign-form') {
-                return failure(409, '這份合約已送出簽署檔。', 'You have already submitted a signed copy of this lease.');
+            if (invitation.submitted_at) {
+                if (body.action === 'review-form') return await submittedLeaseCopy(invitation, true);
+                if (body.action === 'sign-form' && body.consent === true && body.previewHash === invitation.signed_sha256) {
+                    return await submittedLeaseCopy(invitation, false);
+                }
+                return failure(409, '這份合約已送出簽署檔，請重新開啟連結查看。', 'You have already submitted a signed copy. Reopen the link to view it.');
             }
             const lease = await leaseForSigning(invitation.contract_id);
-            const [tenant] = await rows<{ line_user_id: string }>('tenants', { id: `eq.${invitation.tenant_id}`, select: 'line_user_id' });
-            if (!leaseIsOpen(lease) || !invitationMatchesLease(invitation, lease) || tenant?.line_user_id !== identity.sub) {
+            if (!leaseIsOpen(lease) || !invitationMatchesLease(invitation, lease)) {
                 return failure(409, '合約或 LINE 綁定已更新，請在 LINE 聯繫小編。', 'The lease or LINE link has changed. Please message our team on LINE.');
             }
             snapshotPath = `/storage/v1/object/authenticated/signing-pilot/invites/${invitation.id}.pdf`;
@@ -547,7 +600,8 @@ async function handler(request: Request) {
         }
         const today = Math.floor(Date.now() / (DOWNLOAD_TTL * 1000));
         const filename = `${today}-${previewHash}.pdf`;
-        const url = await pdfDownloadUrl(`copies/${filename}`, bytes);
+        if (invitation && !(invitationSecondsLeft(invitation) > 0)) return expiredInvitation();
+        const url = await pdfDownloadUrl(`copies/${filename}`, bytes, invitation);
         await removeOldTestCopies(today).catch(() => {});
         return Response.json({ url }, { headers: pilotHeaders() });
     } catch {
