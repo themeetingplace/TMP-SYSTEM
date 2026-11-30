@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <meta name="signing-pilot-api" content="https://mkatwwouurwxlruisqwe.supabase.co/functions/v1/signing-pilot">
+    <meta name="theme-color" content="#f7f4ef">
+    <title>手機簽署測試｜聚空間</title>
+    <link rel="icon" href="/assets/logo-icon.png">
+    <link rel="stylesheet" href="./pilot.css">
+    <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
+    <script src="./pilot.js" type="module"></script>
+</head>
+<body>
+    <main class="portal">
+        <header class="brand">
+            <img src="/assets/logo-full.png" alt="聚空間">
+            <span>手機簽署測試</span>
+        </header>
+
+        <section id="access" class="panel" aria-labelledby="access-title">
+            <h1 id="access-title">確認 LINE 帳號</h1>
+            <p id="access-status" role="status">正在確認測試權限…</p>
+            <button id="access-retry" class="button primary" type="button" hidden>重新驗證</button>
+        </section>
+
+        <div id="flow" hidden>
+            <ol class="steps" aria-label="簽署進度">
+                <li data-step="review" aria-current="step">閱讀合約</li>
+                <li data-step="sign">簽署</li>
+                <li data-step="done">完成</li>
+            </ol>
+
+            <section id="review" class="panel" aria-labelledby="review-title">
+                <h1 id="review-title" tabindex="-1">續租測試合約</h1>
+                <p class="caption">DEMO-001 · 僅供流程測試</p>
+                <div class="paper">
+                    <div class="paper-tools">
+                        <span>合約預覽</span>
+                        <button id="zoom" class="text-button" type="button" aria-pressed="false">放大查看</button>
+                    </div>
+                    <div id="contract-view" class="paper-scroll" tabindex="0" role="region" aria-label="完整測試合約">
+                        <div id="contract-sheet" class="sheet"></div>
+                    </div>
+                    <details>
+                        <summary>閱讀純文字版</summary>
+                        <div id="contract-text" class="contract-text"></div>
+                    </details>
+                </div>
+                <div class="actions">
+                    <button id="start" class="button primary" type="button">前往簽署</button>
+                    <button id="paper-choice" class="text-button" type="button">我想用紙本簽署</button>
+                </div>
+                <p id="paper-message" class="message" role="status" hidden>已停止電子簽署。正式使用時可由小編協助安排紙本簽約。</p>
+            </section>
+
+            <section id="sign" class="panel" aria-labelledby="sign-title" hidden>
+                <h1 id="sign-title" tabindex="-1">在手機上簽名</h1>
+                <p class="caption">續租測試合約 DEMO-001</p>
+                <label class="consent">
+                    <input id="consent" type="checkbox">
+                    <span>我已閱讀這份測試合約，並同意使用電子方式簽署。</span>
+                </label>
+                <div class="signature-box">
+                    <p id="pad-hint">用手指在下方簽名</p>
+                    <canvas id="signature" aria-describedby="pad-hint" aria-label="手寫簽名區"></canvas>
+                    <div class="signature-footer">
+                        <span>可用暱稱試簽</span>
+                        <button id="clear" class="text-button" type="button">清除重簽</button>
+                    </div>
+                </div>
+                <p id="submit-status" class="message" role="status" hidden></p>
+                <div class="actions">
+                    <button id="submit" class="button primary" type="button" disabled>確認簽署並送出</button>
+                    <button id="back" class="text-button" type="button">回看合約</button>
+                </div>
+            </section>
+
+            <section id="done" class="panel result" aria-labelledby="done-title" hidden>
+                <div class="result-mark" aria-hidden="true">✓</div>
+                <h1 id="done-title" tabindex="-1">測試簽署完成</h1>
+                <p>已產生附有你剛才簽名的測試副本。</p>
+                <div id="signed-view" class="paper-scroll signed-view" tabindex="0" role="region" aria-label="已簽測試合約"></div>
+                <div class="actions">
+                    <a id="download" class="button primary" download="DEMO-001-signed.pdf">下載 PDF 副本</a>
+                    <a id="open-copy" class="text-button" target="_blank" rel="noopener">開啟 PDF</a>
+                </div>
+            </section>
+        </div>
+    </main>
+</body>
+</html>

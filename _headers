@@ -36,3 +36,7 @@
 /liff/*
   X-Frame-Options: SAMEORIGIN
   Cache-Control: no-cache, must-revalidate, max-age=0
+
+/liff/signing-pilot/*
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
