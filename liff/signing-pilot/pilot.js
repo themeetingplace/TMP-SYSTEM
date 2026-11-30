@@ -72,12 +72,21 @@ function showFieldValue(button, field) {
         }
         const ns = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(ns, 'svg');
-        const width = value.aspect * 100;
-        svg.setAttribute('viewBox', '0 0 ' + width + ' 100');
+        const points = value.strokes.flat();
+        const xs = points.map(([x]) => x * value.aspect);
+        const ys = points.map(([, y]) => y);
+        const left = Math.min(...xs);
+        const right = Math.max(...xs);
+        const top = Math.min(...ys);
+        const bottom = Math.max(...ys);
+        const width = Math.max(0.015, right - left);
+        const height = Math.max(0.015, bottom - top);
+        svg.setAttribute('viewBox', [(left + right - width) / 2, (top + bottom - height) / 2, width, height].join(' '));
         svg.setAttribute('aria-hidden', 'true');
         for (const stroke of value.strokes) {
             const line = document.createElementNS(ns, 'polyline');
-            line.setAttribute('points', stroke.map(([x, y]) => [x * width, y * 100].join(',')).join(' '));
+            line.setAttribute('points', stroke.map(([x, y]) => [x * value.aspect, y].join(',')).join(' '));
+            line.setAttribute('vector-effect', 'non-scaling-stroke');
             svg.append(line);
         }
         button.append(svg);
