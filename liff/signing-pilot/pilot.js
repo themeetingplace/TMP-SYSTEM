@@ -82,6 +82,7 @@ function showFieldValue(button, field) {
         const width = Math.max(0.015, right - left);
         const height = Math.max(0.015, bottom - top);
         svg.setAttribute('viewBox', [(left + right - width) / 2, (top + bottom - height) / 2, width, height].join(' '));
+        svg.setAttribute('preserveAspectRatio', 'xMinYMax meet');
         svg.setAttribute('aria-hidden', 'true');
         for (const stroke of value.strokes) {
             const line = document.createElementNS(ns, 'polyline');
@@ -234,8 +235,6 @@ function openEditor(field) {
     setFieldActions(signature && !pointCount);
     if (!editor.open) editor.showModal();
     if (signature) {
-        const [, , width, height] = field.box;
-        pad.style.aspectRatio = (width - 4) + ' / ' + (height - 3);
         byId('field-cancel').focus({ preventScroll: true });
         paintSignature();
     } else input.focus();

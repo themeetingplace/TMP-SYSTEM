@@ -36,7 +36,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .pdf-field[data-kind="signature"], .pdf-field[data-kind="date"] { background: #fff0e4a8; border-color: var(--accent); color: #793313; text-align: center; }
 .pdf-field.completed { background: transparent; border-color: #438071; }
 .pdf-field:focus-visible { z-index: 1; outline-offset: 1px; }
-.pdf-field svg { position: absolute; inset: .27cqw; display: block; width: calc(100% - .54cqw); height: calc(100% - .54cqw); overflow: visible; fill: none; stroke: #142631; stroke-width: clamp(.7px, .21cqw, 2px); stroke-linejoin: round; stroke-linecap: round; }
+.pdf-field[data-kind="signature"].completed { border: 0; }
+.pdf-field svg { position: absolute; inset: .24cqw .49cqw .4cqw .65cqw; display: block; width: calc(100% - 1.14cqw); height: calc(100% - .64cqw); overflow: visible; fill: none; stroke: #142631; stroke-width: clamp(.6px, .16cqw, 2px); stroke-linejoin: round; stroke-linecap: round; }
 .pdf-field .date-part { position: absolute; top: 50%; transform: translateY(-50%); }
 .pdf-page { display: grid; grid-template-columns: 1fr auto 1fr; gap: .4rem; align-items: center; padding: .3rem .55rem; color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
 .pdf-page button { justify-self: start; border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; }
@@ -64,7 +65,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .4rem; margin-top: .8rem; }
 .dialog-actions .button { padding-inline: clamp(.45rem, 2.5vw, .9rem); }
 .signature-box { border: 1px solid #9c9a8e; border-radius: 9px; overflow: hidden; }
-.signature-box canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: crosshair; background: var(--paper); }
+.signature-box canvas { display: block; width: 100%; height: clamp(145px, 27dvh, 215px); touch-action: none; cursor: crosshair; background: var(--paper); }
 .signature-footer { display: flex; justify-content: space-between; align-items: center; padding: 0 .6rem 0 .85rem; color: var(--muted); font-size: .8rem; }
 .message { color: var(--muted); padding-block: .3rem; }
 #access-retry { margin-top: 1rem; }
