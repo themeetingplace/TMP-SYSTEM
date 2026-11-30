@@ -1,5 +1,5 @@
 import {
-    mockData, store,
+    mockData, store, dirtyRows,
     getContractLifecycle, daysUntilExpiry, needsDecision, contractLifecycleLabel,
     activeContractFor, activeContractOfTenant,
     findOverlappingBedContracts, findOverlappingTenantContracts,
@@ -9,7 +9,7 @@ import { openFormModal, openConfirm, openDetailModal, openModal, showToast, show
 import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
 import { base64ToBytes, fillContractPdf, downloadPdfBytes, formatRentalPeriod } from '../utils/pdfGen.js';
 import { showCheckinAssignmentForm } from './properties.js';
-import { pushToTenant, uploadPdfToStorage, uploadSignedFileToStorage, resolveSignedPdfUrl, triggerRenewalPoll } from '../utils/line.js';
+import { pushToTenant, uploadSignedFileToStorage, resolveSignedPdfUrl, triggerRenewalPoll } from '../utils/line.js';
 import { buildPaymentNoticeMessage, previewRenewalFor } from '../utils/paymentNoticeMessage.js';
 import { findRenewalConfirmCandidates, confirmAndProcessRenewals } from '../utils/autoRenewalProcessor.js';
 import { filterContractsByMode } from '../utils/modeFilter.js';
@@ -37,6 +37,12 @@ const SIGNATURE_REVIEW_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 function canReviewContractSignatures() {
     return window.__currentRole === 'owner';
+}
+
+export function canSendLeaseForSigning(contract) {
+    return !!contract && ['cohousing', 'managed-tenant'].includes(contract.contractType || 'cohousing') &&
+        !contract.signedFileUrl && !contract.terminatedDate && contract.renewalState !== 'terminated' &&
+        !['已簽署', '已終止'].includes(contract.status);
 }
 
 function signatureSubmissionFileSize(value) {
@@ -658,10 +664,10 @@ export function renderContracts() {
             + rowAction({ action: 'edit', id: c.id, icon: 'ph-pencil', title: '編輯合約', label: '編輯', className: 'contract-action' })
             // 下載 PDF: 已結束合約 (已續約/已終止) 也開放, 方便事後調閱存檔 (2026-08-01 用戶要求)
             + rowAction({ action: 'download', id: c.id, icon: 'ph-download', title: '下載合約 PDF', label: '下載 PDF', className: 'contract-action' })
-            // LINE 寄合約: 只對進行中的合約 (寄給已退租的人不合理)
-            + (isArchived ? '' : rowAction({ action: 'send-line', id: c.id, icon: 'ph-paper-plane-tilt', title: 'LINE 寄合約 PDF', label: 'LINE 寄合約', className: 'contract-action' }))
-            + (!isArchived && canReviewContractSignatures() && !c.signedFileUrl && c.status !== '已簽署' && targetMode === 'cohousing' &&
-                (!c.contractType || c.contractType === 'cohousing') ? rowAction({ action: 'create-signing-link', id: c.id, icon: 'ph-signature', title: '建立電子簽署連結', label: '電子簽署連結', className: 'contract-action' }) : '')
+            + (!isArchived && canReviewContractSignatures() && canSendLeaseForSigning(c)
+                ? rowAction({ action: 'send-line', id: c.id, icon: 'ph-paper-plane-tilt', title: 'LINE 寄送電子簽署連結', label: 'LINE 寄合約', className: 'contract-action' })
+                    + rowAction({ action: 'create-signing-link', id: c.id, icon: 'ph-signature', title: '建立電子簽署連結', label: '電子簽署連結', className: 'contract-action' })
+                : '')
             + signedButton
             + rowAction({ action: 'delete', id: c.id, icon: 'ph-trash', title: '刪除', label: '刪除', variant: 'danger', className: 'contract-action' });
 
@@ -1660,7 +1666,7 @@ function editProgressStep(contractId, stepKey, onDone) {
         verified: { label: '核對入帳',  hasDate: true,  isDone: !!inv?.bankVerified, date: inv?.paidDate,
                     note: '確認入帳後手動勾。會同時把 invoice paidAmount 設為應收, 標記為已繳清。' },
         sent:     { label: '寄合約',   hasDate: true,  isDone: !!c.contractSentAt, date: c.contractSentAt,
-                    note: '線下傳合約 PDF 給租客時手動填。LINE 自動寄合約也會自動填這個。' },
+                    note: '透過系統寄送電子簽署連結會自動記錄，另行傳送時可手動登記。' },
         returned: { label: '收簽署檔', hasDate: false, isDone: !!c.signedFileUrl,
                     note: '收到實體簽署檔 (LINE／Email／紙本)時完成。LINE 回傳檔會先進待確認區，管理員確認有簽名後才正式填入檔案並改為已簽署。' }
     };
@@ -1913,24 +1919,48 @@ async function downloadContractPdf(id) {
     }
 }
 
-async function createOnlineSigningLink(id, button) {
-    if (!canReviewContractSignatures()) return;
+async function invokeSigningFunction(name, body, errorMessage) {
+    const result = await supabase.functions.invoke(name, { body });
+    if (result.error) {
+        const detail = await result.error.context?.json?.().catch(() => ({}));
+        throw new Error(detail?.message || detail?.error || errorMessage);
+    }
+    return result.data;
+}
+
+async function signingDigest(bytes) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function prepareOnlineSigningLink(id, resend = true) {
     const bucket = supabase.storage.from(SIGNATURE_REVIEW_BUCKET);
     let stagedPath;
-    button.disabled = true;
     try {
+        const hasPendingLeaseEdits = () => dirtyRows.contracts.has(id) || mockData.invoices.some(invoice =>
+            invoice.contractId === id && invoice.direction === 'in' && invoice.type === '房租' && dirtyRows.invoices.has(invoice.id));
+        if (hasPendingLeaseEdits()) {
+            try { await (await import('../sync.js')).pushAll(); } catch (error) {
+                if (hasPendingLeaseEdits()) throw error;
+            }
+            if (hasPendingLeaseEdits()) throw new Error('合約或房租帳單尚未同步，請稍後再試');
+        }
         const [lease, invoices] = await Promise.all([
             supabase.from('contracts').select('*').eq('id', id).single(),
             supabase.from('invoices').select('*').eq('contract_id', id).eq('direction', 'in'),
         ]);
         if (lease.error || invoices.error) throw new Error('無法讀取最新的合約與房租帳單');
         const contract = fromDb.contract(lease.data);
+        if (!resend && contract.contractSentAt) return { contract, alreadySent: true };
+        if (!canSendLeaseForSigning(contract)) throw new Error('這份合約目前無法建立簽署連結');
         const template = await ensureContractTemplatePdf(lease.data.building_id || getContractBuildingId(contract));
         const source = base64ToBytes(template.pdfBase64);
-        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', source));
-        const templateHash = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+        const templateHash = await signingDigest(source);
         const invoice = latestContractRentInvoice((invoices.data || []).map(fromDb.invoice), id) ?? null;
-        const { bytes, filledFields } = await fillContractPdf(source, buildPdfFieldValues(contract, invoice));
+        const values = buildPdfFieldValues(contract, invoice);
+        const message = buildContractLineMessage(contract, invoice);
+        const documentKey = await signingDigest(new TextEncoder().encode(JSON.stringify([templateHash, values, message])));
+        const { bytes, filledFields } = await fillContractPdf(source, values);
         if (!['bed_no', 'tenant_name', 'start_date', 'end_date', 'total_amount'].every(field => filledFields.includes(field))) {
             throw new Error('合約樣板缺少必要欄位，請先檢查 PDF');
         }
@@ -1939,18 +1969,25 @@ async function createOnlineSigningLink(id, button) {
         const uploaded = await bucket.upload(path, bytes, { contentType: 'application/pdf', upsert: false });
         if (uploaded.error) throw uploaded.error;
         stagedPath = path;
-        const result = await supabase.functions.invoke('signing-pilot', { body: {
-            action: 'issue', contractId: id, sourcePath: path, templateHash,
+        const { url: address, inviteId } = await invokeSigningFunction('signing-pilot', {
+            action: 'issue', contractId: id, sourcePath: path, templateHash, documentKey,
             contractUpdatedAt: lease.data.updated_at, templateUpdatedAt: template.updatedAt,
-        } });
-        if (result.error) {
-            const detail = await result.error.context?.json?.().catch(() => ({}));
-            throw new Error(detail?.message || '無法建立簽署連結');
-        }
-        const url = new URL(result.data.url);
-        if (url.origin !== location.origin || url.pathname !== '/liff/signing-pilot/' || !url.searchParams.get('invite')) {
+        }, '無法建立簽署連結');
+        const url = new URL(address);
+        if (url.origin !== location.origin || url.pathname !== '/liff/signing-pilot/' || !inviteId || url.searchParams.get('invite') !== inviteId) {
             throw new Error('簽署連結網址不正確');
         }
+        return { contract, message, url, inviteId };
+    } finally {
+        if (stagedPath) await bucket.remove([stagedPath]).catch(() => {});
+    }
+}
+
+async function createOnlineSigningLink(id, button) {
+    if (!canReviewContractSignatures()) return;
+    button.disabled = true;
+    try {
+        const { contract, url } = await prepareOnlineSigningLink(id);
         openModal({
             title: `電子簽署連結 · ${esc(id)}`,
             bodyHtml: `<p>此連結限 ${esc(contract.tenant)} 綁定的 LINE 帳號使用，有效時間為 24 小時。</p>
@@ -1970,64 +2007,36 @@ async function createOnlineSigningLink(id, button) {
     } catch (error) {
         showToast(`建立簽署連結失敗：${String(error.message || error)}`, 'danger', 7000);
     } finally {
-        if (stagedPath) await bucket.remove([stagedPath]).catch(() => {});
         button.disabled = false;
     }
 }
 
-// 產生 PDF → 上傳 Supabase Storage → 推到租客 LINE
-export async function sendContractToLine(id) {
-    if (isOperationsReadOnly()) return;
-    const c = mockData.contracts.find(x => x.id === id);
-    if (!c) return;
-    // 同名租客可能有多筆 (歷史殘留 / LINE 綁定建的新 record) → 優先找已綁 LINE 的, fallback first match
-    const tenantName = (c.tenant || '').trim();
-    const tenant = mockData.tenants.find(t => (t.name || '').trim() === tenantName && t.lineUserId)
-                || mockData.tenants.find(t => (t.name || '').trim() === tenantName);
-    if (!tenant) { showToast(`找不到租客 ${c.tenant}`, 'danger'); return; }
-    if (!tenant.lineUserId) {
-        showToast(`${tenant.name} 尚未綁定 LINE，請先請他加 LINE 官方帳號並回覆手機號`, 'warning', 7000);
-        return;
-    }
+const leaseDeliveries = new Map();
 
-    const buildingId = getContractBuildingId(c);
-    const templateMeta = store.getContractTemplate(buildingId);
-    if (!templateMeta) {
-        showToast(`此館尚未上傳合約樣板`, 'warning');
-        return;
-    }
+export async function sendContractToLine(id, { resend = true } = {}) {
+    if (!canReviewContractSignatures() || isOperationsReadOnly()) return false;
+    if (leaseDeliveries.has(id)) return leaseDeliveries.get(id);
 
-    try {
-        if (!templateMeta.pdfBase64) showToast('載入此館合約樣板中…', 'info');
-        const tpl = await ensureContractTemplatePdf(buildingId);
-        showToast('產生 PDF 中…', 'info');
-        const values = buildPdfFieldValues(c);
-        const { bytes, missingFields } = await fillContractPdf(tpl.pdfBase64, values);
-        warnMissingMoneyFields(missingFields);
-        const filename = `合約_${c.id}_${c.tenant}.pdf`;
+    const delivery = (async () => {
+        showToast(`正在準備合約 ${id} 的電子簽署連結…`, 'info', 3000);
+        const { contract, message, inviteId, alreadySent } = await prepareOnlineSigningLink(id, resend);
+        const result = alreadySent ? { sentAt: contract.contractSentAt, alreadySent: true }
+            : await invokeSigningFunction('line-push', {
+                signingInviteId: inviteId, resend, message
+            }, '無法傳送電子簽署連結');
+        if (!result?.sentAt) throw new Error('無法確認電子簽署連結的發送結果');
+        const local = mockData.contracts.find(item => item.id === id);
+        if (local) local.contractSentAt = result.sentAt;
+        showToast(result.alreadySent ? '電子簽署連結已寄出' : `電子簽署連結已寄送至 ${contract.tenant} 的 LINE`, 'success', 4000);
+        refreshView();
+        return true;
+    })().catch(error => {
+        showToast(`發送失敗：${error.message}`, 'danger', 7000);
+        return false;
+    }).finally(() => leaseDeliveries.delete(id));
 
-        showToast('上傳到雲端…', 'info');
-        const { url: fileUrl } = await uploadPdfToStorage(filename, bytes);
-        const downloadPageUrl = new URL('/contract-download/', window.location.origin);
-        downloadPageUrl.searchParams.set('file', fileUrl);
-        downloadPageUrl.searchParams.set('name', filename);
-
-        showToast('推送到 LINE…', 'info');
-        await pushToTenant(tenant.id, {
-            message: buildContractLineMessage(c, getContractInvoice(c)),
-            // 舊版 line-push 會顯示此頁面連結；新版則會包成 Flex 下載按鈕。
-            // 兩種情況都先進入可預覽合約內容的安全下載頁。
-            fileUrl: downloadPageUrl.toString(),
-            fileName: filename
-        });
-
-        // 記錄合約已寄出時間 (給「進度條」chip + 防 auto-send 重複寄)
-        store.updateContract(c.id, { contractSentAt: new Date().toISOString() });
-
-        showToast(`✅ 已傳送到 ${tenant.name} 的 LINE`, 'success', 4000);
-    } catch (e) {
-        showToast(`發送失敗：${e.message}`, 'danger', 7000);
-    }
+    leaseDeliveries.set(id, delivery);
+    return delivery;
 }
 
 // === 三種決策動作 ===

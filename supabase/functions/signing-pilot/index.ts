@@ -22,12 +22,20 @@ const CONTRACT_TEMPLATES: Record<string, string> = {
 };
 const CONTRACT_ID = /^C\d{1,12}$/;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const LEASE_TERM_FIELDS = [
+    'tenant', 'property_id', 'property_name', 'building_id', 'contract_type', 'sign_date',
+    'start_date', 'end_date', 'term_months', 'amount', 'deposit_amount',
+] as const;
 
 type Point = [number, number];
 type Signature = { aspect: number; strokes: Point[][] };
-type PilotRequest = { action?: unknown; contractId?: unknown; inviteId?: unknown; idToken?: unknown; hash?: unknown; previewHash?: unknown; consent?: unknown; values?: unknown; sourcePath?: unknown; contractUpdatedAt?: unknown; templateHash?: unknown; templateUpdatedAt?: unknown };
-type LeaseRecord = { id: string; tenant: string; property_id: string; building_id: string; contract_type: string; updated_at: string; status: string; signed_file_url: string | null };
-type Invitation = { id: string; contract_id: string; tenant_id: string; line_user_id: string; contract_updated_at: string; source_sha256: string; expires_at: string; submitted_at: string | null };
+type PilotRequest = { action?: unknown; contractId?: unknown; inviteId?: unknown; idToken?: unknown; hash?: unknown; previewHash?: unknown; consent?: unknown; values?: unknown; sourcePath?: unknown; contractUpdatedAt?: unknown; templateHash?: unknown; templateUpdatedAt?: unknown; documentKey?: unknown };
+type LeaseTerms = Array<string | number | null>;
+type LeaseRecord = Record<typeof LEASE_TERM_FIELDS[number], string | number | null> & {
+    id: string; tenant: string; property_id: string; building_id: string; contract_type: string; updated_at: string;
+    status: string; signed_file_url: string | null; terminated_date: string | null; renewal_state: string;
+};
+type Invitation = { id: string; contract_id: string; tenant_id: string; line_user_id: string; contract_updated_at: string; lease_terms: LeaseTerms | null; source_sha256: string; expires_at: string; submitted_at: string | null };
 type Kind = 'text' | 'address' | 'tel' | 'email' | 'date' | 'signature';
 type Box = readonly [left: number, top: number, width: number, height: number];
 type Field = { id: string; label: string; labelEn: string; page: number; kind: Kind; box: Box; required?: boolean; max?: number; dateParts?: readonly [number, number][] };
@@ -313,13 +321,22 @@ async function rows<T>(table: string, filters: Record<string, string>): Promise<
 function leaseForSigning(id: string) {
     return rows<LeaseRecord>('contracts', {
         id: `eq.${id}`,
-        select: 'id,tenant,building_id,property_id,contract_type,updated_at,status,signed_file_url',
+        select: ['id', 'updated_at', 'status', 'signed_file_url', 'terminated_date', 'renewal_state', ...LEASE_TERM_FIELDS].join(','),
     }).then(records => records[0]);
 }
 
 function leaseIsOpen(lease: LeaseRecord | undefined): lease is LeaseRecord {
-    return Boolean(lease && lease.contract_type === 'cohousing' && !lease.signed_file_url &&
-        !['已簽署', '已終止'].includes(lease.status));
+    return Boolean(lease && ['cohousing', 'managed-tenant'].includes(lease.contract_type) && !lease.signed_file_url &&
+        !lease.terminated_date && lease.renewal_state !== 'terminated' && !['已簽署', '已終止'].includes(lease.status));
+}
+
+function leaseTerms(lease: LeaseRecord): LeaseTerms {
+    return LEASE_TERM_FIELDS.map(field => lease[field] ?? null);
+}
+
+function invitationMatchesLease(invitation: Invitation, lease: LeaseRecord) {
+    return invitation.lease_terms ? JSON.stringify(invitation.lease_terms) === JSON.stringify(leaseTerms(lease)) :
+        invitation.contract_updated_at === lease.updated_at;
 }
 
 async function purgeExpiredInvitationSources() {
@@ -344,9 +361,10 @@ async function issueInvitation(request: Request, body: PilotRequest) {
     }) : [];
     if (admins[0]?.role !== 'owner') return failure(403, '只有 Owner 可以建立簽署連結。', 'Only the owner can create a signing link.');
 
-    const { contractId, sourcePath } = body;
+    const { contractId, sourcePath, documentKey } = body;
     if (typeof contractId !== 'string' || !CONTRACT_ID.test(contractId) || typeof sourcePath !== 'string' ||
-        !/^online-signing-staging\/[a-f0-9-]{36}\.pdf$/.test(sourcePath)) {
+        !/^online-signing-staging\/[a-f0-9-]{36}\.pdf$/.test(sourcePath) ||
+        (documentKey !== undefined && (typeof documentKey !== 'string' || !/^[a-f0-9]{64}$/.test(documentKey)))) {
         return failure(400, '合約或 PDF 檔名不正確。', 'The lease or PDF reference is invalid.');
     }
     const lease = await leaseForSigning(contractId);
@@ -387,7 +405,8 @@ async function issueInvitation(request: Request, body: PilotRequest) {
     try {
         created = await serviceRequest('/rest/v1/contract_signing_invites', { method: 'POST', body: JSON.stringify({
             id, contract_id: contractId, tenant_id: tenants[0].id, line_user_id: tenants[0].line_user_id,
-            issued_by: user.id, contract_updated_at: lease.updated_at, source_sha256: snapshot.hash,
+            issued_by: user.id, contract_updated_at: lease.updated_at, lease_terms: leaseTerms(lease),
+            source_sha256: snapshot.hash, document_key: documentKey ?? null,
         }) });
     } catch {
         // If the response was lost, the insert may already have succeeded.
@@ -406,7 +425,7 @@ async function issueInvitation(request: Request, body: PilotRequest) {
 function invitationLink(id: string) {
     const url = new URL('/liff/signing-pilot/', PORTAL_ORIGIN);
     url.searchParams.set('invite', id);
-    return Response.json({ url: url.href }, { headers: pilotHeaders() });
+    return Response.json({ inviteId: id, url: url.href }, { headers: pilotHeaders() });
 }
 
 async function recordSignedLease(invitation: Invitation, hash: string, bytes: ArrayBuffer) {
@@ -462,7 +481,7 @@ async function handler(request: Request) {
             }
             const lease = await leaseForSigning(invitation.contract_id);
             const [tenant] = await rows<{ line_user_id: string }>('tenants', { id: `eq.${invitation.tenant_id}`, select: 'line_user_id' });
-            if (!leaseIsOpen(lease) || lease.updated_at !== invitation.contract_updated_at || tenant?.line_user_id !== identity.sub) {
+            if (!leaseIsOpen(lease) || !invitationMatchesLease(invitation, lease) || tenant?.line_user_id !== identity.sub) {
                 return failure(409, '合約或 LINE 綁定已更新，請在 LINE 聯繫小編。', 'The lease or LINE link has changed. Please message our team on LINE.');
             }
             snapshotPath = `/storage/v1/object/authenticated/signing-pilot/invites/${invitation.id}.pdf`;

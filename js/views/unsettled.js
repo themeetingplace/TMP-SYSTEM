@@ -9,7 +9,7 @@ import { currentModeBuildingIdSet, filterInvoicesByMode } from '../utils/modeFil
 import { getMode } from '../utils/appMode.js';
 import { initAdjustmentsWidget } from '../utils/adjustmentsWidget.js';
 import { pushToTenant } from '../utils/line.js';
-import { sendContractToLine, buildAdjustmentValues } from './contracts.js';
+import { sendContractToLine, buildAdjustmentValues, canSendLeaseForSigning } from './contracts.js';
 import { moneyAmount, moneyCell, adjustmentBadge } from '../utils/moneyDisplay.js';
 import { rowAction, rowActionGroup } from '../utils/rowActions.js';
 import { emptyState } from '../utils/emptyState.js';
@@ -688,16 +688,11 @@ function doSplitSettle(inv, paidPortion, remainingBalance) {
 }
 
 // 合約「層級」發送資格 (不含 LINE 綁定) — 回傳合約物件, 不合格回 null
-// 寄合約 = 客戶簽署「前」要拿到的, 待簽署 / 已簽署 都該寄; 只擋已終止 / 已寄過 / 非共居 / 平台收款
+// 入帳後提示寄送電子簽署連結。已寄過或不需另寄的帳款略過。
 function eligibleContractForSend(inv) {
     if (!inv?.contractId) return null;
     const c = mockData.contracts.find(x => x.id === inv.contractId);
-    if (!c) return null;
-    if (c.contractSentAt) return null;        // 已寄過, 不重發
-    if (c.status === '已終止') return null;    // 終止合約不寄
-    if (c.renewalState === 'terminated') return null;  // 只擋已終止; active/snoozed/renewed 當期合約仍可寄
-    if (c.contractType && c.contractType !== 'cohousing') return null;
-    if (c.paymentChannel === 'platform') return null;
+    if (!canSendLeaseForSigning(c) || c.contractSentAt || c.paymentChannel === 'platform') return null;
     return c;
 }
 
@@ -724,13 +719,13 @@ function maybeAutoSendContract(inv) {
     confirmAndSendContract(c);
 }
 
-// 合約資訊確認框：發送前先讓管理員核對合約內容, 確認後才產生 PDF 推到租客 LINE
+// 合約資訊確認框：確認後才將專屬簽署連結寄到租客 LINE。
 function confirmAndSendContract(c) {
     const place = [c.propertyName, c.bedNo && `床位 ${c.bedNo}`].filter(Boolean).map(escapeHtml).join(' · ');
     const { total_amount } = buildAdjustmentValues(c);   // 租金總額 (月租 × 期數 + 加 − 折)
     openConfirm({
         title: '確認發送合約',
-        message: `即將把合約 PDF 推送到 <strong>${escapeHtml(c.tenant || '')}</strong> 的 LINE，請先核對合約資訊：`
+        message: `即將把電子簽署連結寄到 <strong>${escapeHtml(c.tenant || '')}</strong> 的 LINE，請先核對合約資訊。`
             + `<div style="margin-top: 0.75rem; padding: 0.75rem 0.9rem; background: var(--color-background); border-radius: 8px; font-size: 0.9rem; line-height: 1.8;">`
             + `<div>合約編號：<strong>${c.id}</strong></div>`
             + (place ? `<div>物件：${place}</div>` : '')
@@ -738,15 +733,9 @@ function confirmAndSendContract(c) {
             + `<div>總金額：<strong>$${total_amount}</strong></div>`
             + `<div>每月租金：$${(c.amount || 0).toLocaleString()}</div>`
             + `</div>`
-            + `<div style="margin-top: 0.75rem; font-size: 0.85rem; color: var(--text-secondary);">確認後系統會產生合約 PDF 並發送，連結 24 小時內有效。</div>`,
+            + `<div style="margin-top: 0.75rem; font-size: 0.85rem; color: var(--text-secondary);">連結限租客綁定的 LINE 帳號使用，24 小時內有效。</div>`,
         confirmLabel: '發送合約',
-        onConfirm: () => {
-            showToast(`發送合約 ${c.id} 給 ${c.tenant}…`, 'info', 3000);
-            sendContractToLine(c.id).catch(e => {
-                console.warn('[send-contract]', e);
-                showToast(`發送合約失敗: ${e.message} (可手動到合約頁重寄)`, 'warning', 6000);
-            });
-        }
+        onConfirm: () => sendContractToLine(c.id, { resend: false })
     });
 }
 

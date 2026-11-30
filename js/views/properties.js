@@ -1270,7 +1270,7 @@ export function showCheckinAssignmentForm(opts = {}) {
                     ${tenantHasLine
                         ? `<li><strong style="color: var(--color-success);">建立並發送繳費通知</strong>：上面全部 + 🔔 把繳費通知推給租客 LINE</li>`
                         : `<li style="color: var(--text-muted);">⚠ 租客尚未綁 LINE，「發送繳費通知」關閉 (合約建後可到帳務頁手動催繳)</li>`}
-                    <li style="color: var(--text-muted);">合約 PDF 不在此寄出 — 等房租入帳、<strong>結帳</strong>時才跳「確認並發送合約」</li>
+                    <li style="color: var(--text-muted);">房租入帳並<strong>結帳</strong>後，可確認寄出電子簽署連結。</li>
                 </ol>
                 <table style="width: 100%; border-collapse: collapse; font-size: var(--text-base);">
                     ${reviewRows.map(([k, v]) => `
@@ -1391,7 +1391,7 @@ export function showCheckinAssignmentForm(opts = {}) {
                     refreshView();
 
                     // 發繳費通知 (使用者點「建立並發送繳費通知」才發)
-                    // 合約 PDF 不在這裡寄 — 等房租入帳、結帳時才跳「確認並發送合約」
+                    // 電子簽署連結會在房租入帳的確認流程發送。
                     if (sendContract && tenantHasLine) {
                         const rentInv = mockData.invoices.find(iv =>
                             iv.contractId === contract.id && iv.direction === 'in' && iv.type === '房租'

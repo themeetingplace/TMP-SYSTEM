@@ -28,19 +28,41 @@ const CORS_HEADERS = {
     'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
-async function linePush(toUserId: string, messages: any[]) {
+async function linePush(toUserId: string, messages: any[], retryKey?: string) {
     const r = await fetch('https://api.line.me/v2/bot/message/push', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`
+            'Authorization': `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`,
+            ...(retryKey ? { 'X-Line-Retry-Key': retryKey } : {}),
         },
         body: JSON.stringify({ to: toUserId, messages })
     });
+    if (retryKey && r.status === 409 && r.headers.get('x-line-accepted-request-id')) return {};
     if (!r.ok) {
         throw new Error(`LINE push failed (${r.status}): ${await r.text()}`);
     }
     return r.json();
+}
+
+async function sendSigningInvite(inviteId: unknown, message: unknown, resend: boolean) {
+    if (typeof inviteId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(inviteId) ||
+        typeof message !== 'string' || !message.trim() || message.length > 4000) throw new Error('電子簽署連結或通知內容不正確');
+
+    const claim = await supabase.rpc('claim_online_signing_delivery', { p_invite: inviteId, p_resend: resend });
+    if (claim.error) throw claim.error;
+    if (claim.data?.status === 'already_sent') return { ok: true, sentAt: claim.data.sentAt, alreadySent: true };
+    if (claim.data?.status === 'pending_signature') throw new Error('這份合約已有待確認的簽署檔');
+    if (claim.data?.status !== 'ready') throw new Error('合約或 LINE 綁定已更新，請重新建立簽署連結');
+    if (claim.data.sentAt) return { ok: true, sentAt: claim.data.sentAt, alreadySent: true };
+
+    const url = new URL('https://themeetingplace-pms.pages.dev/liff/signing-pilot/');
+    url.searchParams.set('invite', claim.data.id);
+    const text = `${message}\n\n${url.href}`;
+    await linePush(claim.data.lineUserId, [{ type: 'text', text }], claim.data.id);
+    const delivery = await supabase.rpc('record_online_signing_delivery', { p_invite: claim.data.id, p_message: text });
+    if (delivery.error || !delivery.data) throw new Error('LINE 已接受通知，發送紀錄暫未更新，請重試確認');
+    return { ok: true, sentAt: delivery.data };
 }
 
 // audit: 加 JWT + admins 表查驗 (原本零授權, 任何拿到 anon key 的人都可推任意租客 LINE)
@@ -80,7 +102,14 @@ serve(async (req) => {
     }
 
     try {
-        const { tenantId, message, fileUrl, fileName, messageType, invoiceId } = await req.json();
+        const { tenantId, message, fileUrl, fileName, messageType, invoiceId, signingInviteId, resend } = await req.json();
+        if (signingInviteId !== undefined) {
+            const result = await sendSigningInvite(signingInviteId, message, resend === true);
+            return Response.json(result, { headers: CORS_HEADERS });
+        }
+        if (typeof fileUrl === 'string' && /\/contract-download(?:[/?#]|$)/i.test(fileUrl)) {
+            throw new Error('合約寄送已改用電子簽署，請重新整理系統後再發送');
+        }
         if (!tenantId) throw new Error('tenantId required');
 
         // 找 tenant

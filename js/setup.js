@@ -116,19 +116,17 @@ import('./data.js').then(m => {
 //      backfillSendContracts(true)  → 真的寄出去
 window.backfillSendContracts = async (apply = false) => {
     const { mockData } = await import('./data.js');
-    const { sendContractToLine } = await import('./views/contracts.js');
-    // 條件: bankVerified=true (核對過) + 對應合約 status=已簽署/active/沒寄過/非平台/非代管/租客已綁 LINE
+    const { sendContractToLine, canSendLeaseForSigning } = await import('./views/contracts.js');
+    // 已核對、待簽署、尚未寄出且仍有效的租約才列入補寄。
     const candidates = [];
+    const candidateIds = new Set();
     mockData.invoices.forEach(inv => {
         if (!inv.bankVerified) return;
         if (!inv.contractId) return;
         const c = mockData.contracts.find(x => x.id === inv.contractId);
-        if (!c) return;
-        if (c.contractSentAt) return;
-        if (c.status === '已終止') return;
-        if (c.renewalState !== 'active') return;
-        if (c.contractType && c.contractType !== 'cohousing') return;
-        if (c.paymentChannel === 'platform') return;
+        if (!canSendLeaseForSigning(c) || c.contractSentAt || c.renewalState !== 'active' ||
+            c.paymentChannel === 'platform' || candidateIds.has(c.id)) return;
+        candidateIds.add(c.id);
         const t = mockData.tenants.find(x => x.name === c.tenant && x.lineUserId)
               || mockData.tenants.find(x => x.name === c.tenant);
         const hasLine = !!t?.lineUserId;
@@ -146,8 +144,8 @@ window.backfillSendContracts = async (apply = false) => {
     for (const cand of candidates) {
         if (!cand.hasLine) { results.push({ ...cand, result: 'SKIP_NO_LINE' }); continue; }
         try {
-            await sendContractToLine(cand.contractId);
-            results.push({ ...cand, result: 'SENT' });
+            const sent = await sendContractToLine(cand.contractId, { resend: false });
+            results.push({ ...cand, result: sent ? 'SENT' : 'FAIL' });
             await new Promise(r => setTimeout(r, 1500));
         } catch (e) {
             results.push({ ...cand, result: `FAIL: ${e.message}` });
