@@ -17,12 +17,15 @@ p { margin: .6rem 0 0; }
 button, a, input { font-size: 1rem; }
 button, a { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 3px solid #a7441c; outline-offset: 3px; }
+h1[tabindex="-1"]:focus { outline: none; }
 .portal { width: min(100%, 38rem); margin-inline: auto; padding: 0 1rem max(1.4rem, env(safe-area-inset-bottom)); }
-.brand { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); min-height: 66px; gap: 1rem; padding-top: env(safe-area-inset-top); margin-bottom: .85rem; }
-.brand img { width: 105px; height: auto; }
-.brand span { font-size: .8rem; color: var(--muted); }
+.brand { display: grid; justify-items: center; border-bottom: 1px solid var(--line); padding: calc(.9rem + env(safe-area-inset-top)) .5rem .8rem; margin-bottom: .85rem; }
+.brand img { display: block; width: min(100%, 14rem); height: auto; }
 .panel { background: white; padding: clamp(1rem, 4vw, 1.6rem); border: 1px solid var(--line); border-radius: 14px; }
 .caption { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .85rem; }
+.welcome { margin: .65rem 0 .9rem; color: var(--muted); font-size: .95rem; line-height: 1.65; }
+.welcome p { margin: .4rem 0 0; }
+.welcome p:first-child { color: #252923; font-weight: 600; }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; list-style: none; padding: 0; margin: .75rem 0; font-size: .86rem; text-align: center; color: var(--muted); }
 .steps li { border-bottom: 3px solid var(--line); padding: .4rem .2rem .5rem; }
 .steps [aria-current="step"] { color: var(--accent); border-color: var(--accent); font-weight: 700; }
