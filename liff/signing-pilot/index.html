@@ -7,129 +7,133 @@
     <meta name="referrer" content="no-referrer">
     <meta name="signing-pilot-api" content="https://mkatwwouurwxlruisqwe.supabase.co/functions/v1/signing-pilot">
     <meta name="theme-color" content="#f7f4ef">
-    <title>手機簽署測試｜聚空間</title>
+    <title data-copy="pageTitle">手機簽署測試｜聚空間</title>
     <link rel="icon" href="/assets/logo-icon.png">
-    <link rel="stylesheet" href="./pilot.css?v=signing-welcome">
+    <link rel="stylesheet" href="./pilot.css?v=bilingual-signing">
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
-    <script src="./pilot.js?v=original-signature-line" type="module"></script>
+    <script src="./pilot.js?v=bilingual-signing" type="module"></script>
 </head>
 <body>
     <main class="portal">
         <header class="brand">
             <img src="./brand-logo.png" width="2309" height="729" alt="聚空間租賃管理顧問有限公司 The Meeting Place">
+            <div class="language-options" role="group" data-label="language" aria-label="顯示語言">
+                <button type="button" data-language="zh-Hant-TW" lang="zh-Hant-TW" aria-pressed="true">中文</button>
+                <button type="button" data-language="en" lang="en" aria-pressed="false">English</button>
+            </div>
         </header>
 
         <section id="access" class="panel" aria-labelledby="access-title">
-            <h1 id="access-title">確認 LINE 帳號</h1>
-            <p id="access-status" role="status">正在確認測試權限…</p>
-            <button id="access-retry" class="button primary" type="button" hidden>重新驗證</button>
+            <h1 id="access-title" data-copy="verifyTitle">確認 LINE 帳號</h1>
+            <p id="access-status" role="status" data-copy="verifying">正在確認測試權限…</p>
+            <button id="access-retry" class="button primary" type="button" data-copy="retry" hidden>重新驗證</button>
         </section>
 
         <div id="flow" hidden>
-            <ol class="steps" aria-label="簽署進度">
-                <li data-step="review" aria-current="step">填寫與簽名</li>
-                <li data-step="sign">確認送出</li>
-                <li data-step="done">完成</li>
+            <ol class="steps" data-label="progressLabel" aria-label="簽署進度">
+                <li data-step="review" data-copy="fillStep" aria-current="step">填寫與簽名</li>
+                <li data-step="sign" data-copy="reviewStep">確認送出</li>
+                <li data-step="done" data-copy="doneStep">完成</li>
             </ol>
 
             <section id="review" class="panel" aria-labelledby="review-title">
-                <h1 id="review-title" tabindex="-1">線上電子簽約</h1>
+                <h1 id="review-title" tabindex="-1" data-copy="reviewTitle">線上電子簽約</h1>
                 <div class="welcome">
-                    <p>感謝您選擇聚空間，祝您在這裡住得舒適自在。</p>
-                    <p>請先閱讀合約，再完成線上簽署。如有任何疑問，歡迎透過 LINE 聯繫小編。</p>
+                    <p data-copy="welcome">感謝您選擇聚空間，祝您在這裡住得舒適自在。</p>
+                    <p data-copy="instructions">請先閱讀合約，再完成線上簽署。如有任何疑問，歡迎透過 LINE 聯繫小編。</p>
                 </div>
-                <p class="caption">C576 續租合約 · 測試可使用虛構資料及暱稱</p>
+                <p id="lease-caption" class="caption" data-copy="testCaption">C576 續租合約 · 測試可使用虛構資料及暱稱</p>
                 <div class="paper">
                     <div class="paper-tools">
-                        <span>點選合約上的欄位</span>
-                        <button id="zoom" class="text-button" type="button" aria-pressed="false">放大查看</button>
+                        <span data-copy="paperInstructions">點選合約上的欄位</span>
+                        <button id="zoom" class="text-button" type="button" data-copy="zoomIn" aria-pressed="false">放大查看</button>
                     </div>
-                    <div id="contract-view" class="paper-scroll" tabindex="0" role="region" aria-label="完整測試合約">
+                    <div id="contract-view" class="paper-scroll" tabindex="0" role="region" data-label="paperLabel" aria-label="完整測試合約">
                         <div id="contract-sheet" class="sheet"></div>
                     </div>
-                    <nav id="contract-page" class="pdf-page" aria-label="合約翻頁" hidden>
-                        <button class="text-button" data-page="previous" type="button">‹ 上一頁</button>
+                    <nav id="contract-page" class="pdf-page" data-label="paperNavigation" aria-label="合約翻頁" hidden>
+                        <button class="text-button" data-page="previous" data-copy="previous" type="button">‹ 上一頁</button>
                         <span data-page="count" role="status"></span>
-                        <button class="text-button" data-page="next" type="button">下一頁 ›</button>
+                        <button class="text-button" data-page="next" data-copy="next" type="button">下一頁 ›</button>
                     </nav>
                 </div>
                 <div class="field-progress">
                     <p id="field-progress" class="message" role="status"></p>
-                    <button id="next-field" class="text-button" type="button">下一個欄位 →</button>
+                    <button id="next-field" class="text-button" type="button" data-copy="nextField">下一個欄位 →</button>
                 </div>
                 <div class="actions">
-                    <button id="start" class="button primary" type="button">確認填寫內容</button>
+                    <button id="start" class="button primary" type="button" data-copy="prepareReview">確認填寫內容</button>
                 </div>
                 <div class="print-option">
-                    <a id="print-copy" class="text-button">下載成 PDF 檔</a>
-                    <span>可自行列印填寫紙本。</span>
+                    <a id="print-copy" class="text-button" data-copy="printDownload">下載成 PDF 檔</a>
+                    <span data-copy="printHint">可自行列印填寫紙本。</span>
                 </div>
             </section>
 
             <section id="sign" class="panel" aria-labelledby="sign-title" hidden>
-                <h1 id="sign-title" tabindex="-1">確認測試合約</h1>
-                <p class="caption">確認下方 PDF 中的資料、簽名和日期。</p>
+                <h1 id="sign-title" tabindex="-1" data-copy="confirmTitle">確認測試合約</h1>
+                <p class="caption" data-copy="confirmHint">確認下方 PDF 中的資料、簽名和日期。</p>
                 <div class="paper">
                     <div class="paper-tools">
-                        <span>簽署完成預覽</span>
-                        <button id="preview-zoom" class="text-button" type="button" aria-pressed="false">放大查看</button>
+                        <span data-copy="confirmPreview">簽署完成預覽</span>
+                        <button id="preview-zoom" class="text-button" type="button" data-copy="zoomIn" aria-pressed="false">放大查看</button>
                     </div>
-                    <div class="paper-scroll" tabindex="0" role="region" aria-label="填寫及簽名完成的合約預覽">
+                    <div class="paper-scroll" tabindex="0" role="region" data-label="confirmLabel" aria-label="填寫及簽名完成的合約預覽">
                         <div id="preview-view" class="sheet"></div>
                     </div>
-                    <nav id="preview-page" class="pdf-page" aria-label="確認版合約翻頁" hidden>
-                        <button class="text-button" data-page="previous" type="button">‹ 上一頁</button>
+                    <nav id="preview-page" class="pdf-page" data-label="confirmNavigation" aria-label="確認版合約翻頁" hidden>
+                        <button class="text-button" data-page="previous" data-copy="previous" type="button">‹ 上一頁</button>
                         <span data-page="count" role="status"></span>
-                        <button class="text-button" data-page="next" type="button">下一頁 ›</button>
+                        <button class="text-button" data-page="next" data-copy="next" type="button">下一頁 ›</button>
                     </nav>
                 </div>
                 <label class="consent">
                     <input id="consent" type="checkbox">
-                    <span>我已閱讀這份測試合約，並同意使用電子方式簽署。</span>
+                    <span data-copy="consent">我已閱讀這份測試合約，並同意使用電子方式簽署。</span>
                 </label>
                 <p id="submit-status" class="message" role="status" hidden></p>
                 <div class="actions">
-                    <button id="submit" class="button primary" type="button" disabled>確認簽署並送出</button>
-                    <button id="back" class="text-button" type="button">回合約查看或修改</button>
+                    <button id="submit" class="button primary" type="button" data-copy="submit" disabled>確認簽署並送出</button>
+                    <button id="back" class="text-button" type="button" data-copy="edit">回合約查看或修改</button>
                 </div>
             </section>
 
             <section id="done" class="panel result" aria-labelledby="done-title" hidden>
                 <div class="result-mark" aria-hidden="true">✓</div>
-                <h1 id="done-title" tabindex="-1">測試簽署完成</h1>
-                <p>填寫內容和簽名已放入合約原頁，可查看或下載測試副本。</p>
-                <div id="signed-view" class="paper-scroll signed-view" tabindex="0" role="region" aria-label="已簽測試合約"></div>
-                <nav id="signed-page" class="pdf-page" aria-label="簽署副本翻頁" hidden>
-                    <button class="text-button" data-page="previous" type="button">‹ 上一頁</button>
+                <h1 id="done-title" tabindex="-1" data-copy="doneTitle">測試簽署完成</h1>
+                <p data-copy="doneHint">填寫內容和簽名已放入合約原頁，可查看或下載測試副本。</p>
+                <div id="signed-view" class="paper-scroll signed-view" tabindex="0" role="region" data-label="doneLabel" aria-label="已簽測試合約"></div>
+                <nav id="signed-page" class="pdf-page" data-label="doneNavigation" aria-label="簽署副本翻頁" hidden>
+                    <button class="text-button" data-page="previous" data-copy="previous" type="button">‹ 上一頁</button>
                     <span data-page="count" role="status"></span>
-                    <button class="text-button" data-page="next" type="button">下一頁 ›</button>
+                    <button class="text-button" data-page="next" data-copy="next" type="button">下一頁 ›</button>
                 </nav>
                 <div class="actions">
-                    <a id="download" class="button primary">下載 PDF 副本</a>
-                    <a id="open-copy" class="text-button" target="_blank" rel="noopener">開啟 PDF</a>
+                    <a id="download" class="button primary" data-copy="doneDownload">下載 PDF 副本</a>
+                    <a id="open-copy" class="text-button" data-copy="doneOpen" target="_blank" rel="noopener">開啟 PDF</a>
                 </div>
             </section>
         </div>
     </main>
 
     <dialog id="field-editor" class="field-editor" aria-labelledby="field-title">
-        <form id="field-form">
+        <form id="field-form" novalidate>
             <h2 id="field-title"></h2>
             <div id="text-editor">
                 <input id="field-input" aria-labelledby="field-title" autocomplete="off" spellcheck="false">
                 <p id="field-hint" class="caption"></p>
             </div>
             <div id="ink-editor" class="signature-box" hidden>
-                <canvas id="signature" role="img" aria-label="手寫簽名區"></canvas>
+                <canvas id="signature" role="img" data-label="padLabel" aria-label="手寫簽名區"></canvas>
                 <div class="signature-footer">
-                    <span>用手指在框內簽名</span>
-                    <button id="clear" class="text-button" type="button">清除重簽</button>
+                    <span data-copy="padInstructions">用手指在框內簽名</span>
+                    <button id="clear" class="text-button" type="button" data-copy="clear">清除重簽</button>
                 </div>
             </div>
             <div class="dialog-actions">
-                <button id="field-cancel" class="text-button" type="button">取消</button>
-                <button id="field-save" class="button secondary" type="submit">填入合約</button>
-                <button id="field-next" class="button primary" type="submit">填入並到下一格</button>
+                <button id="field-cancel" class="text-button" type="button" data-copy="cancel">取消</button>
+                <button id="field-save" class="button secondary" type="submit" data-copy="save">填入合約</button>
+                <button id="field-next" class="button primary" type="submit" data-copy="saveNext">填入並到下一格</button>
             </div>
         </form>
     </dialog>

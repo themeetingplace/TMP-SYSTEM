@@ -1,5 +1,8 @@
+import { currentLanguage, fieldLabel, setLanguage, translate, writeLabel, writeText } from './pilot-copy.js?v=bilingual-signing';
+
 const LIFF_ID = '2010185822-G7D3N3Gw';
 const CONTRACT_ID = 'C576';
+const invite = new URLSearchParams(location.search).get('invite');
 const SUPABASE_KEY = 'sb_publishable__CepJC3ggYmoXBXSx0ETxA_0_RnWJCY';
 const endpoint = document.querySelector('meta[name="signing-pilot-api"]').content;
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/';
@@ -22,21 +25,35 @@ let lastField;
 let fields = [];
 let pageSize;
 let contractHash = '';
+let leaseNumber = CONTRACT_ID;
 let busy = false;
 let pdfjs;
 let contract;
 let preview;
+
+class PilotError extends Error {
+    constructor(key, ...args) {
+        super(key);
+        this.key = key;
+        this.args = args;
+    }
+}
+
+function showError(node, error, fallback) {
+    if (error instanceof PilotError) writeText(node, error.key, ...error.args);
+    else writeText(node, fallback);
+}
 
 async function requestPilot(action, payload = {}) {
     const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
         cache: 'no-store',
-        body: JSON.stringify({ action, contractId: CONTRACT_ID, idToken: window.liff.getIDToken(), ...payload })
+        body: JSON.stringify({ action, ...(invite === null ? { contractId: CONTRACT_ID } : { inviteId: invite }), idToken: window.liff.getIDToken(), ...payload })
     });
     if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.message || '目前無法連接簽署測試，請稍後再試。');
+        throw new PilotError('serverError', body.message, body.messageEn);
     }
     return response;
 }
@@ -62,12 +79,13 @@ function makeFieldButton(field) {
 
 function showFieldValue(button, field) {
     const value = values.get(field.id);
-    button.setAttribute('aria-label', field.label + (value ? '，已填寫' : field.required ? '，必填' : '，選填'));
+    const status = value ? 'filled' : field.required ? 'required' : 'optional';
+    button.setAttribute('aria-label', fieldLabel(field) + (currentLanguage() === 'en' ? ', ' : '，') + translate(status));
     button.classList.toggle('completed', Boolean(value));
     button.replaceChildren();
     if (field.kind === 'signature') {
         if (!value) {
-            button.textContent = '點此簽名';
+            button.textContent = translate('tapToSign');
             return;
         }
         const ns = 'http://www.w3.org/2000/svg';
@@ -105,7 +123,7 @@ function showFieldValue(button, field) {
         });
         return;
     }
-    button.textContent = value ?? (field.kind === 'date' ? '選擇日期' : '');
+    button.textContent = value ?? (field.kind === 'date' ? translate('pickDate') : '');
 }
 
 async function drawPdf(bytes, destination, { pageId, editable = false }) {
@@ -144,7 +162,7 @@ async function drawPdf(bytes, destination, { pageId, editable = false }) {
             canvas.width = Math.ceil(viewport.width);
             canvas.height = Math.ceil(viewport.height);
             canvas.setAttribute('role', 'img');
-            canvas.setAttribute('aria-label', '測試合約第 ' + number + ' 頁');
+            writeLabel(canvas, 'pageNumber', number);
             activeRender = page.render({ canvas, viewport });
             await activeRender.promise;
             if (current !== generation) return;
@@ -155,7 +173,9 @@ async function drawPdf(bytes, destination, { pageId, editable = false }) {
         } catch (error) {
             if (error.name === 'RenderingCancelledException' || current !== generation) return;
             renderedPage = undefined;
-            destination.textContent = '無法顯示這一頁，請切換頁碼重試。';
+            const errorMessage = document.createElement('p');
+            writeText(errorMessage, 'pageFailed');
+            destination.replaceChildren(errorMessage);
             throw error;
         } finally {
             if (current === generation) {
@@ -199,7 +219,7 @@ function showStep(step) {
 function updateProgress() {
     const required = fields.filter(field => field.required);
     const count = required.filter(field => values.has(field.id)).length;
-    byId('field-progress').textContent = '已完成 ' + count + ' / ' + required.length + ' 個必填欄位';
+    writeText(byId('field-progress'), 'fieldProgress', count, required.length);
     byId('next-field').hidden = fields.every(field => visited.has(field.id) || values.has(field.id));
 }
 
@@ -216,7 +236,7 @@ function openEditor(field) {
     const signature = field.kind === 'signature';
     const value = values.get(field.id);
     editor.classList.toggle('signature-editor', signature);
-    byId('field-title').textContent = field.label;
+    byId('field-title').textContent = fieldLabel(field);
     byId('ink-editor').hidden = !signature;
     byId('text-editor').hidden = signature;
     input.disabled = signature;
@@ -225,8 +245,8 @@ function openEditor(field) {
     input.maxLength = field.max ?? 10;
     input.value = signature ? '' : value ?? (field.kind === 'date' ? taipeiDate() : '');
     input.setCustomValidity('');
-    byId('field-hint').textContent = field.required ? '必填' : '選填';
-    byId('field-save').textContent = signature ? '將簽名填入合約' : '填入合約';
+    writeText(byId('field-hint'), field.required ? 'required' : 'optional');
+    writeText(byId('field-save'), signature ? 'saveSignature' : 'save');
     strokes.splice(0, strokes.length, ...(signature ? structuredClone(value?.strokes ?? []) : []));
     signatureAspect = signature ? value?.aspect : undefined;
     pointCount = strokes.reduce((sum, stroke) => sum + stroke.length, 0);
@@ -261,7 +281,7 @@ async function locateField(field) {
         openEditor(field);
     } catch {
         if (replacing && editor.open && activeField === replacing) setFieldActions(false);
-        byId('field-progress').textContent = '無法開啟欄位，請切換頁碼後再試。';
+        writeText(byId('field-progress'), 'fieldFailed');
     }
 }
 
@@ -352,10 +372,14 @@ byId('field-form').addEventListener('submit', event => {
     const field = activeField;
     if (!field || byId('field-save').disabled || pointerId != null) return;
     const value = field.kind === 'signature' ? { aspect: signatureAspect, strokes: structuredClone(strokes) } : input.value.trim();
-    if (!value && field.required) {
-        input.setCustomValidity('請填寫這個欄位。');
-        input.reportValidity();
-        return;
+    if (field.kind !== 'signature') {
+        input.setCustomValidity('');
+        if ((!value && field.required) || !input.validity.valid) {
+            const issue = !value && field.required ? 'missingValue' : input.validity.typeMismatch ? 'invalidEmail' : 'invalidValue';
+            input.setCustomValidity(translate(issue));
+            input.reportValidity();
+            return;
+        }
     }
     if (value) values.set(field.id, value);
     else values.delete(field.id);
@@ -378,7 +402,7 @@ editor.addEventListener('close', () => {
 for (const [buttonId, sheetId] of [['zoom', 'contract-sheet'], ['preview-zoom', 'preview-view']]) {
     byId(buttonId).addEventListener('click', event => {
         const enlarged = byId(sheetId).classList.toggle('enlarged');
-        event.currentTarget.textContent = enlarged ? '還原寬度' : '放大查看';
+        writeText(event.currentTarget, enlarged ? 'zoomOut' : 'zoomIn');
         event.currentTarget.setAttribute('aria-pressed', String(enlarged));
     });
 }
@@ -397,11 +421,11 @@ byId('start').addEventListener('click', async () => {
     }
     busy = true;
     byId('start').disabled = true;
-    byId('field-progress').textContent = '正在準備簽署後的 PDF 預覽…';
+    writeText(byId('field-progress'), 'loadingPreview');
     try {
         const response = await requestPilot('preview-form', { hash: contractHash, values: Object.fromEntries(values) });
         const hash = response.headers.get('X-Pilot-Preview-SHA256');
-        if (!hash) throw new Error('無法驗證 PDF 預覽，請重試。');
+        if (!hash) throw new PilotError('badPreview');
         const pdf = await response.blob();
         const view = await drawPdf(await pdf.arrayBuffer(), byId('preview-view'), { pageId: 'preview-page' });
         preview = { hash, pdf, view };
@@ -409,7 +433,7 @@ byId('start').addEventListener('click', async () => {
         updateProgress();
         showStep('sign');
     } catch (error) {
-        byId('field-progress').textContent = error.message || '暫時無法預覽 PDF，請重試。';
+        showError(byId('field-progress'), error, 'previewFailed');
     } finally {
         busy = false;
         byId('start').disabled = false;
@@ -430,13 +454,13 @@ submit.addEventListener('click', async () => {
     busy = true;
     submit.disabled = true;
     status.hidden = false;
-    status.textContent = '正在確認並儲存剛才預覽的 PDF…';
+    writeText(status, 'savingPdf');
     try {
         const response = await requestPilot('sign-form', {
             hash: contractHash, previewHash: preview.hash, consent: consent.checked, values: Object.fromEntries(values)
         });
         const { url } = await response.json();
-        byId('download').href = downloadUrl(url, 'C576-test-signed.pdf');
+        byId('download').href = downloadUrl(url, invite === null ? 'C576-test-signed.pdf' : `${leaseNumber}-signed.pdf`);
         byId('open-copy').href = url;
         showStep('done');
         status.hidden = true;
@@ -450,7 +474,7 @@ submit.addEventListener('click', async () => {
         values.clear();
         contract.dispose();
     } catch (error) {
-        status.textContent = error.message || '暫時無法產生副本，請稍後重試。';
+        showError(status, error, 'saveFailed');
     } finally {
         busy = false;
         submit.disabled = !consent.checked;
@@ -470,22 +494,29 @@ function downloadUrl(url, filename) {
 async function startPilot() {
     const status = byId('access-status');
     const retry = byId('access-retry');
-    status.textContent = '正在確認測試權限…';
+    writeText(status, 'verifying');
     retry.hidden = true;
     try {
-        if (!window.liff) throw new Error('暫時無法連線 LINE，請重新開啟連結。');
+        if (!window.liff) throw new PilotError('lineUnavailable');
         await window.liff.init({ liffId: LIFF_ID });
         if (!window.liff.isLoggedIn()) {
-            window.liff.login({ redirectUri: new URL('/liff/signing-pilot/', location.origin).href });
+            const redirect = new URL('/liff/signing-pilot/', location.origin);
+            if (invite !== null) redirect.searchParams.set('invite', invite);
+            window.liff.login({ redirectUri: redirect.href });
             return;
         }
         const response = await requestPilot('review-form');
         contractHash = response.headers.get('X-Contract-SHA256') || '';
         const layoutHeader = response.headers.get('X-Pilot-Layout');
-        if (!contractHash || !layoutHeader) throw new Error('暫時無法確認合約版型，請重試。');
+        if (!contractHash || !layoutHeader) throw new PilotError('layoutUnavailable');
+        if (invite !== null) {
+            leaseNumber = response.headers.get('X-Signing-Contract');
+            if (!leaseNumber) throw new PilotError('layoutUnavailable');
+            writeText(byId('lease-caption'), 'contractCaption', leaseNumber);
+        }
         ({ fields, pageSize } = JSON.parse(decodeURIComponent(layoutHeader)));
         const printUrl = response.headers.get('X-Pilot-Print-URL');
-        byId('print-copy').href = downloadUrl(printUrl, 'C576-test-print.pdf');
+        byId('print-copy').href = downloadUrl(printUrl, invite === null ? 'C576-test-print.pdf' : `${leaseNumber}-print.pdf`);
         contract = await drawPdf(await response.arrayBuffer(), byId('contract-sheet'), {
             pageId: 'contract-page', editable: true
         });
@@ -494,10 +525,20 @@ async function startPilot() {
         updateProgress();
         showStep('review');
     } catch (error) {
-        status.textContent = error.message || '暫時無法開啟簽署測試。';
+        showError(status, error, 'accessFailed');
         retry.hidden = false;
     }
 }
 
 byId('access-retry').addEventListener('click', () => location.reload());
+for (const button of document.querySelectorAll('[data-language]')) {
+    button.addEventListener('click', () => {
+        setLanguage(button.dataset.language);
+        for (const target of document.querySelectorAll('[data-field]')) {
+            const field = fields.find(candidate => candidate.id === target.dataset.field);
+            if (field) showFieldValue(target, field);
+        }
+    });
+}
+setLanguage(currentLanguage());
 void startPilot();

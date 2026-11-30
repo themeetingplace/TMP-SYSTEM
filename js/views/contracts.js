@@ -7,7 +7,7 @@ import {
 } from '../data.js';
 import { openFormModal, openConfirm, openDetailModal, openModal, showToast, showUndoToast, refreshView, initFormWizard, initFinalReceivable } from '../utils/ui.js';
 import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
-import { fillContractPdf, downloadPdfBytes, formatRentalPeriod } from '../utils/pdfGen.js';
+import { base64ToBytes, fillContractPdf, downloadPdfBytes, formatRentalPeriod } from '../utils/pdfGen.js';
 import { showCheckinAssignmentForm } from './properties.js';
 import { pushToTenant, uploadPdfToStorage, uploadSignedFileToStorage, resolveSignedPdfUrl, triggerRenewalPoll } from '../utils/line.js';
 import { buildPaymentNoticeMessage, previewRenewalFor } from '../utils/paymentNoticeMessage.js';
@@ -26,6 +26,7 @@ import { contractReceivableSummary, latestContractRentInvoice } from '../utils/i
 import { buildContractLineMessage } from '../utils/contractLineMessage.js';
 import { ensureContractTemplatePdf } from '../utils/contractTemplateLoader.js';
 import { supabase } from '../supabase.js';
+import { fromDb } from '../db-mapping.js';
 
 const CONTRACT_STATUSES = ['已簽署', '待簽署', '即將到期', '已終止'];
 const TODAY_DATE = new Date();
@@ -180,7 +181,8 @@ function approveSignatureSubmission(row, scope) {
     if (!row) return;
     const contract = mockData.contracts.find(c => c.id === row.contract_id);
     const ext = (String(row.storage_path || '').split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
-    const finalPath = `signed_${row.contract_id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const prefix = String(row.storage_path).split('/').at(-1).startsWith('online_') ? 'online-signed' : 'signed';
+    const finalPath = `${prefix}_${row.contract_id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
     openConfirm({
         title: '確認簽署檔已有簽名？',
         message: `確認後，檔案會正式歸檔至合約 <strong>${esc(row.contract_id)}</strong>，並將合約狀態改為「已簽署」。<br><br><span style="color:var(--text-muted);font-size:var(--text-sm);">請先按「預覽」確認租客確實已簽名。</span>`,
@@ -324,12 +326,12 @@ function deriveTermMonths(contract) {
 // 把加減項目格式化成多行文字塞進 PDF (一行一項)。
 // 最後應收以帳單已保存的 amount - discount 為準，跟合約第三步、房租查帳一致；
 // 沒有帳單的舊資料才退回月租 × 期數 ± 加減項計算。
-export function buildAdjustmentValues(contract) {
+export function buildAdjustmentValues(contract, invoice = getContractInvoice(contract)) {
     const term = deriveTermMonths(contract);
     const summary = contractReceivableSummary({
         monthlyRent: contract?.amount,
         termMonths: term,
-        invoice: getContractInvoice(contract)
+        invoice
     });
     const adjustments = summary.adjustments;
     const adjustmentsText = adjustments.length
@@ -364,8 +366,8 @@ export function buildAdjustmentValues(contract) {
 //   total_amount     租金總額 (月租 × 期數 + 加項 − 折扣)
 //   monthly_amount   月付金額 (總額 ÷ 期數)
 //   adjustments      折扣 / 加收 明細 (多行文字)
-function buildPdfFieldValues(c) {
-    const adj = buildAdjustmentValues(c);
+function buildPdfFieldValues(c, invoice) {
+    const adj = buildAdjustmentValues(c, invoice);
     const slash = (d) => d ? String(d).replace(/-/g, '/') : '';
     const todayISO = new Date().toISOString().slice(0, 10);
     const prop = mockData.properties.find(p => p.name === c.propertyName);
@@ -658,6 +660,8 @@ export function renderContracts() {
             + rowAction({ action: 'download', id: c.id, icon: 'ph-download', title: '下載合約 PDF', label: '下載 PDF', className: 'contract-action' })
             // LINE 寄合約: 只對進行中的合約 (寄給已退租的人不合理)
             + (isArchived ? '' : rowAction({ action: 'send-line', id: c.id, icon: 'ph-paper-plane-tilt', title: 'LINE 寄合約 PDF', label: 'LINE 寄合約', className: 'contract-action' }))
+            + (!isArchived && canReviewContractSignatures() && !c.signedFileUrl && c.status !== '已簽署' && targetMode === 'cohousing' &&
+                (!c.contractType || c.contractType === 'cohousing') ? rowAction({ action: 'create-signing-link', id: c.id, icon: 'ph-signature', title: '建立電子簽署連結', label: '電子簽署連結', className: 'contract-action' }) : '')
             + signedButton
             + rowAction({ action: 'delete', id: c.id, icon: 'ph-trash', title: '刪除', label: '刪除', variant: 'danger', className: 'contract-action' });
 
@@ -1909,6 +1913,68 @@ async function downloadContractPdf(id) {
     }
 }
 
+async function createOnlineSigningLink(id, button) {
+    if (!canReviewContractSignatures()) return;
+    const bucket = supabase.storage.from(SIGNATURE_REVIEW_BUCKET);
+    let stagedPath;
+    button.disabled = true;
+    try {
+        const [lease, invoices] = await Promise.all([
+            supabase.from('contracts').select('*').eq('id', id).single(),
+            supabase.from('invoices').select('*').eq('contract_id', id).eq('direction', 'in'),
+        ]);
+        if (lease.error || invoices.error) throw new Error('無法讀取最新的合約與房租帳單');
+        const contract = fromDb.contract(lease.data);
+        const template = await ensureContractTemplatePdf(lease.data.building_id || getContractBuildingId(contract));
+        const source = base64ToBytes(template.pdfBase64);
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', source));
+        const templateHash = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+        const invoice = latestContractRentInvoice((invoices.data || []).map(fromDb.invoice), id) ?? null;
+        const { bytes, filledFields } = await fillContractPdf(source, buildPdfFieldValues(contract, invoice));
+        if (!['bed_no', 'tenant_name', 'start_date', 'end_date', 'total_amount'].every(field => filledFields.includes(field))) {
+            throw new Error('合約樣板缺少必要欄位，請先檢查 PDF');
+        }
+
+        const path = `online-signing-staging/${crypto.randomUUID()}.pdf`;
+        const uploaded = await bucket.upload(path, bytes, { contentType: 'application/pdf', upsert: false });
+        if (uploaded.error) throw uploaded.error;
+        stagedPath = path;
+        const result = await supabase.functions.invoke('signing-pilot', { body: {
+            action: 'issue', contractId: id, sourcePath: path, templateHash,
+            contractUpdatedAt: lease.data.updated_at, templateUpdatedAt: template.updatedAt,
+        } });
+        if (result.error) {
+            const detail = await result.error.context?.json?.().catch(() => ({}));
+            throw new Error(detail?.message || '無法建立簽署連結');
+        }
+        const url = new URL(result.data.url);
+        if (url.origin !== location.origin || url.pathname !== '/liff/signing-pilot/' || !url.searchParams.get('invite')) {
+            throw new Error('簽署連結網址不正確');
+        }
+        openModal({
+            title: `電子簽署連結 · ${esc(id)}`,
+            bodyHtml: `<p>此連結限 ${esc(contract.tenant)} 綁定的 LINE 帳號使用，有效時間為 24 小時。</p>
+                <input type="url" readonly aria-label="電子簽署連結" value="${escapeAttr(url.href)}" style="width:100%;margin-top:.65rem;">`,
+            footerHtml: '<button type="button" class="btn btn-primary" data-copy-signing-link>複製連結</button>',
+            onMount: overlay => {
+                overlay.querySelector('[data-copy-signing-link]').addEventListener('click', async () => {
+                    try {
+                        await navigator.clipboard.writeText(url.href);
+                        showToast('已複製電子簽署連結', 'success');
+                    } catch {
+                        overlay.querySelector('[type="url"]').select();
+                    }
+                });
+            }
+        });
+    } catch (error) {
+        showToast(`建立簽署連結失敗：${String(error.message || error)}`, 'danger', 7000);
+    } finally {
+        if (stagedPath) await bucket.remove([stagedPath]).catch(() => {});
+        button.disabled = false;
+    }
+}
+
 // 產生 PDF → 上傳 Supabase Storage → 推到租客 LINE
 export async function sendContractToLine(id) {
     if (isOperationsReadOnly()) return;
@@ -2572,6 +2638,7 @@ export function initContractActions(scope) {
             if (action === 'edit') showContractForm(c);
             if (action === 'download') downloadContractPdf(id);
             if (action === 'send-line') sendContractToLine(id);
+            if (action === 'create-signing-link') void createOnlineSigningLink(id, e.currentTarget);
             if (action === 'view-signed') openSignedFile(c);
             if (action === 'upload-signed') uploadSignedFile(id);
             if (action === 'delete') confirmDelete(id);

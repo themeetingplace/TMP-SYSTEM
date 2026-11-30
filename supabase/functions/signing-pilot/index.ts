@@ -12,30 +12,42 @@ const CHANNEL_ID = Deno.env.get('LINE_CHANNEL_ID') ?? '';
 const PILOT_SUB = Deno.env.get('SIGNING_PILOT_LINE_SUB') ?? '';
 const MAX_BODY_BYTES = 65536;
 const MAX_POINTS = 1000;
+const CONTRACT_TEMPLATES: Record<string, string> = {
+    B001: '8071e92c8ec7d94c85ff85512e5945a620de0d9b0acc7e4795d8c74ea6ea9f54',
+    B002: '7f66af25ea135bb194855d6233cfea1cd676fe0d299dce25ba3235e567f89948',
+    B003: 'bfac384dd748a3edb65d3a62b0ac84a0550abf44c3115e2293dd177443c54a51',
+    B004: '93e855da54abab054b5d33224d2299cd5f56b236c39f28d179166f1026dc9fcd',
+    B005: '7088b5d3d02f4148ab32358c215eebcbe1fe3b41138399c4d39e2c9e89754396',
+    B006: '47d5c42da2206e9d0ed838f12ac69d57075cb44eb966fe80ebc8eb5f84a5ea36',
+};
+const CONTRACT_ID = /^C\d{1,12}$/;
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 type Point = [number, number];
 type Signature = { aspect: number; strokes: Point[][] };
-type PilotRequest = { action?: unknown; contractId?: unknown; idToken?: unknown; hash?: unknown; previewHash?: unknown; consent?: unknown; values?: unknown };
+type PilotRequest = { action?: unknown; contractId?: unknown; inviteId?: unknown; idToken?: unknown; hash?: unknown; previewHash?: unknown; consent?: unknown; values?: unknown; sourcePath?: unknown; contractUpdatedAt?: unknown; templateHash?: unknown; templateUpdatedAt?: unknown };
+type LeaseRecord = { id: string; tenant: string; property_id: string; building_id: string; contract_type: string; updated_at: string; status: string; signed_file_url: string | null };
+type Invitation = { id: string; contract_id: string; tenant_id: string; line_user_id: string; contract_updated_at: string; source_sha256: string; expires_at: string; submitted_at: string | null };
 type Kind = 'text' | 'address' | 'tel' | 'email' | 'date' | 'signature';
 type Box = readonly [left: number, top: number, width: number, height: number];
-type Field = { id: string; label: string; page: number; kind: Kind; box: Box; required?: boolean; max?: number; dateParts?: readonly [number, number][] };
+type Field = { id: string; label: string; labelEn: string; page: number; kind: Kind; box: Box; required?: boolean; max?: number; dateParts?: readonly [number, number][] };
 
 // Top-left PDF coordinates in points. The layout is valid for the pinned, shared co-living template.
 const FIELDS: Field[] = [
-    { id: 'leaseSignature', label: '住宅轉租契約・乙方簽章', page: 1, kind: 'signature', box: [292.9, 96.8, 129.5, 23.2], required: true },
-    { id: 'identity', label: '身分證／護照號碼', page: 1, kind: 'text', box: [396, 190, 155, 18], required: true, max: 30 },
-    { id: 'registeredAddress', label: '戶籍地址', page: 1, kind: 'address', box: [361, 211, 200, 19], required: true, max: 70 },
-    { id: 'mailingAddress', label: '通訊地址', page: 1, kind: 'address', box: [361, 232, 200, 19], required: true, max: 70 },
-    { id: 'phone', label: '租客電話', page: 1, kind: 'tel', box: [343, 253, 209, 18], required: true, max: 36 },
-    { id: 'email', label: '租客 Email', page: 1, kind: 'email', box: [347, 274, 205, 18], max: 100 },
-    { id: 'emergencyName', label: '緊急聯絡人姓名', page: 1, kind: 'text', box: [343, 314, 81, 16], required: true, max: 40 },
-    { id: 'emergencyRelationship', label: '緊急聯絡人關係', page: 1, kind: 'text', box: [458, 314, 97, 16], required: true, max: 25 },
-    { id: 'emergencyPhone', label: '緊急聯絡人電話', page: 1, kind: 'tel', box: [343, 332, 209, 16], required: true, max: 36 },
-    { id: 'emergencyEmail', label: '緊急聯絡人 Email', page: 1, kind: 'email', box: [347, 350, 213, 16], max: 100 },
-    { id: 'rulesSignature', label: '共居生活公約・乙方簽章', page: 4, kind: 'signature', box: [269.3, 425.5, 105.6, 29.75], required: true },
-    { id: 'rulesDate', label: '共居生活公約・簽署日期', page: 4, kind: 'date', box: [414, 437, 100, 19], required: true, dateParts: [[414, 440.2], [450.7, 477], [487.5, 513.7]] },
-    { id: 'privacySignature', label: '個人資料蒐集告知・乙方簽章', page: 4, kind: 'signature', box: [269.3, 661, 105.6, 33], required: true },
-    { id: 'privacyDate', label: '個人資料蒐集告知・簽署日期', page: 4, kind: 'date', box: [414, 675.6, 100, 19], required: true, dateParts: [[414, 440.2], [450.7, 477], [487.5, 513.7]] },
+    { id: 'leaseSignature', label: '住宅轉租契約・乙方簽章', labelEn: 'Residential sublease signature', page: 1, kind: 'signature', box: [292.9, 96.8, 129.5, 23.2], required: true },
+    { id: 'identity', label: '身分證／護照號碼', labelEn: 'ID or passport number', page: 1, kind: 'text', box: [396, 190, 155, 18], required: true, max: 30 },
+    { id: 'registeredAddress', label: '戶籍地址', labelEn: 'Registered address', page: 1, kind: 'address', box: [361, 211, 200, 19], required: true, max: 70 },
+    { id: 'mailingAddress', label: '通訊地址', labelEn: 'Mailing address', page: 1, kind: 'address', box: [361, 232, 200, 19], required: true, max: 70 },
+    { id: 'phone', label: '租客電話', labelEn: 'Your phone number', page: 1, kind: 'tel', box: [343, 253, 209, 18], required: true, max: 36 },
+    { id: 'email', label: '租客 Email', labelEn: 'Your email address', page: 1, kind: 'email', box: [347, 274, 205, 18], max: 100 },
+    { id: 'emergencyName', label: '緊急聯絡人姓名', labelEn: 'Emergency contact name', page: 1, kind: 'text', box: [343, 314, 81, 16], required: true, max: 40 },
+    { id: 'emergencyRelationship', label: '緊急聯絡人關係', labelEn: 'Emergency contact relationship to you', page: 1, kind: 'text', box: [458, 314, 97, 16], required: true, max: 25 },
+    { id: 'emergencyPhone', label: '緊急聯絡人電話', labelEn: 'Emergency contact phone number', page: 1, kind: 'tel', box: [343, 332, 209, 16], required: true, max: 36 },
+    { id: 'emergencyEmail', label: '緊急聯絡人 Email', labelEn: 'Emergency contact email address', page: 1, kind: 'email', box: [347, 350, 213, 16], max: 100 },
+    { id: 'rulesSignature', label: '共居生活公約・乙方簽章', labelEn: 'House rules signature', page: 4, kind: 'signature', box: [269.3, 425.5, 105.6, 29.75], required: true },
+    { id: 'rulesDate', label: '共居生活公約・簽署日期', labelEn: 'House rules signing date', page: 4, kind: 'date', box: [414, 437, 100, 19], required: true, dateParts: [[414, 440.2], [450.7, 477], [487.5, 513.7]] },
+    { id: 'privacySignature', label: '個人資料蒐集告知・乙方簽章', labelEn: 'Privacy notice signature', page: 4, kind: 'signature', box: [269.3, 661, 105.6, 33], required: true },
+    { id: 'privacyDate', label: '個人資料蒐集告知・簽署日期', labelEn: 'Privacy notice signing date', page: 4, kind: 'date', box: [414, 675.6, 100, 19], required: true, dateParts: [[414, 440.2], [450.7, 477], [487.5, 513.7]] },
 ];
 const LAYOUT_HEADER = encodeURIComponent(JSON.stringify({ pageSize: PAGE_SIZE, fields: FIELDS }));
 const INK = rgb(0.08, 0.15, 0.19);
@@ -43,17 +55,17 @@ const INK = rgb(0.08, 0.15, 0.19);
 function pilotHeaders() {
     return {
         'Access-Control-Allow-Origin': PORTAL_ORIGIN,
-        'Access-Control-Allow-Headers': 'content-type, apikey',
+        'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info',
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Expose-Headers': 'X-Contract-SHA256, X-Pilot-Layout, X-Pilot-Print-URL, X-Pilot-Preview-SHA256',
+        'Access-Control-Expose-Headers': 'X-Contract-SHA256, X-Pilot-Layout, X-Pilot-Print-URL, X-Pilot-Preview-SHA256, X-Signing-Contract',
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
         'Vary': 'Origin',
     };
 }
 
-function failure(status: number, message: string) {
-    return Response.json({ message }, { status, headers: pilotHeaders() });
+function failure(status: number, message: string, messageEn: string) {
+    return Response.json({ message, messageEn }, { status, headers: pilotHeaders() });
 }
 
 async function readLimitedJson(request: Request): Promise<PilotRequest | null> {
@@ -107,8 +119,8 @@ function validStrokes(value: unknown): value is Point[][] {
     return hasInk;
 }
 
-async function pilotPdf() {
-    const response = await fetch(new URL(SNAPSHOT_PATH, SUPABASE_URL), {
+async function readPdf(path: string) {
+    const response = await fetch(new URL(path, SUPABASE_URL), {
         headers: { apikey: STORAGE_KEY, Authorization: `Bearer ${STORAGE_KEY}` },
         signal: AbortSignal.timeout(8000),
     });
@@ -131,8 +143,8 @@ function storageRequest(path: string, method: string, body: BodyInit, contentTyp
     });
 }
 
-async function signedStorageUrl(path: string) {
-    const response = await storageRequest(`sign/signing-pilot/${path}`, 'POST', JSON.stringify({ expiresIn: DOWNLOAD_TTL }));
+async function signedStorageUrl(path: string, expiresIn = DOWNLOAD_TTL) {
+    const response = await storageRequest(`sign/signing-pilot/${path}`, 'POST', JSON.stringify({ expiresIn }));
     if (!response.ok) return null;
     const { signedURL } = await response.json();
     if (typeof signedURL !== 'string' || !signedURL.startsWith(`/object/sign/signing-pilot/${path}?`)) {
@@ -179,35 +191,36 @@ function isCalendarDate(value: string) {
 
 function readFields(value: unknown) {
     const values = new Map<string, string | Signature>();
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: '請填寫合約欄位。' };
+    const invalid = (message: string, messageEn: string) => ({ error: [message, messageEn] as const });
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid('請填寫合約欄位。', 'Please fill in the lease fields.');
     const submitted = value as Record<string, unknown>;
     if (Object.keys(submitted).some(id => !FIELDS.some(field => field.id === id))) {
-        return { error: '合約有無法編輯的欄位，請重新開啟測試連結。' };
+        return invalid('合約有無法編輯的欄位，請重新開啟測試連結。', 'Some fields cannot be edited. Please reopen the signing link.');
     }
     for (const field of FIELDS) {
         const entry = submitted[field.id];
         if (field.kind === 'signature') {
             const signature = readSignature(entry);
-            if (!signature) return { error: `請完成「${field.label}」。` };
+            if (!signature) return invalid(`請完成「${field.label}」。`, `Please complete the “${field.labelEn}” field.`);
             values.set(field.id, signature);
             continue;
         }
         if (entry == null && !field.required) continue;
         if (typeof entry !== 'string' || entry.length > (field.max ?? 10) || /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/u.test(entry)) {
-            return { error: `請檢查「${field.label}」的內容與長度。` };
+            return invalid(`請檢查「${field.label}」的內容與長度。`, `Please check the text and length of “${field.labelEn}”.`);
         }
         const text = entry.trim();
         if (!text && !field.required) continue;
         if (!text || (field.kind === 'date' && !isCalendarDate(text)) ||
             (field.kind === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text))) {
-            return { error: `請填寫有效的「${field.label}」。` };
+            return invalid(`請填寫有效的「${field.label}」。`, `Please enter a valid value for “${field.labelEn}”.`);
         }
         values.set(field.id, text);
     }
     return { values };
 }
 
-async function contractCopy(sample: ArrayBuffer) {
+async function contractCopy(sample: ArrayBuffer, live: boolean) {
     const source = await PDFDocument.load(sample);
     const copy = await PDFDocument.create();
     for (const page of await copy.copyPages(source, [0, 1, 2, 3])) {
@@ -224,7 +237,7 @@ async function contractCopy(sample: ArrayBuffer) {
         }
         copy.addPage(page);
     }
-    copy.setTitle('C576 手機合約測試');
+    copy.setTitle(live ? (source.getTitle()?.trim() || '租賃合約') : 'C576 手機合約測試');
     const created = source.getCreationDate() ?? new Date('2026-11-30T00:00:00Z');
     copy.setCreationDate(created);
     copy.setModificationDate(created);
@@ -283,44 +296,200 @@ function drawTextField(page: PDFPage, field: Field, value: string, font: PDFFont
     return true;
 }
 
+function serviceRequest(path: string, options: RequestInit = {}, token = STORAGE_KEY) {
+    return fetch(new URL(path, SUPABASE_URL), {
+        ...options,
+        headers: { apikey: STORAGE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(8000),
+    });
+}
+
+async function rows<T>(table: string, filters: Record<string, string>): Promise<T[]> {
+    const response = await serviceRequest(`/rest/v1/${table}?${new URLSearchParams(filters)}`);
+    if (!response.ok) throw new Error('Signing records unavailable');
+    return response.json();
+}
+
+function leaseForSigning(id: string) {
+    return rows<LeaseRecord>('contracts', {
+        id: `eq.${id}`,
+        select: 'id,tenant,building_id,property_id,contract_type,updated_at,status,signed_file_url',
+    }).then(records => records[0]);
+}
+
+function leaseIsOpen(lease: LeaseRecord | undefined): lease is LeaseRecord {
+    return Boolean(lease && lease.contract_type === 'cohousing' && !lease.signed_file_url &&
+        !['已簽署', '已終止'].includes(lease.status));
+}
+
+async function purgeExpiredInvitationSources() {
+    const now = new Date().toISOString();
+    const expired = await rows<{ id: string }>('contract_signing_invites', {
+        expires_at: `lt.${now}`, source_removed_at: 'is.null', select: 'id', order: 'expires_at.asc', limit: '20',
+    });
+    const ids = expired.map(record => record.id).filter(id => UUID.test(id));
+    if (!ids.length) return;
+    const response = await storageRequest('signing-pilot', 'DELETE', JSON.stringify({ prefixes: ids.map(id => `invites/${id}.pdf`) }));
+    if (response.ok) {
+        await serviceRequest(`/rest/v1/contract_signing_invites?id=in.(${ids.join(',')})`, { method: 'PATCH', body: JSON.stringify({ source_removed_at: now }) });
+    }
+}
+
+async function issueInvitation(request: Request, body: PilotRequest) {
+    const token = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+    const account = token ? await serviceRequest('/auth/v1/user', {}, token) : null;
+    const user = account?.ok ? await account.json() : null;
+    const admins = user?.id && typeof user.email === 'string' ? await rows<{ role: string }>('admins', {
+        email: `eq.${user.email.toLowerCase()}`, select: 'role',
+    }) : [];
+    if (admins[0]?.role !== 'owner') return failure(403, '只有 Owner 可以建立簽署連結。', 'Only the owner can create a signing link.');
+
+    const { contractId, sourcePath } = body;
+    if (typeof contractId !== 'string' || !CONTRACT_ID.test(contractId) || typeof sourcePath !== 'string' ||
+        !/^online-signing-staging\/[a-f0-9-]{36}\.pdf$/.test(sourcePath)) {
+        return failure(400, '合約或 PDF 檔名不正確。', 'The lease or PDF reference is invalid.');
+    }
+    const lease = await leaseForSigning(contractId);
+    if (!leaseIsOpen(lease) || lease.updated_at !== body.contractUpdatedAt) {
+        return failure(409, '合約已更新、簽署或終止，請重新確認後建立連結。', 'The lease changed or is closed. Refresh it before creating a link.');
+    }
+
+    const building = lease.building_id || (await rows<{ building_id: string }>('properties', {
+        id: `eq.${lease.property_id}`, select: 'building_id',
+    }))[0]?.building_id;
+    const [template] = await rows<{ updated_at: string }>('contract_templates', { building_id: `eq.${building}`, select: 'updated_at' });
+    if (!building || !template || template.updated_at !== body.templateUpdatedAt || CONTRACT_TEMPLATES[building] !== body.templateHash) {
+        return failure(409, '此合約樣板需要重新確認簽署位置。', 'The signing fields must be checked for this lease template.');
+    }
+
+    const tenants = await rows<{ id: string; line_user_id: string }>('tenants', {
+        name: `eq.${lease.tenant}`, line_user_id: 'not.is.null', select: 'id,line_user_id', limit: '2',
+    });
+    if (tenants.length !== 1 || !/^U[a-f0-9]{32}$/i.test(tenants[0].line_user_id)) {
+        return failure(409, '無法確認唯一的租客 LINE 綁定，請先到租客清單確認。', 'Check the tenant’s LINE link in the tenant list before sharing a signing link.');
+    }
+    const pending = await rows<{ id: string }>('contract_signature_submissions', {
+        contract_id: `eq.${contractId}`, status: 'eq.pending', select: 'id', limit: '1',
+    });
+    if (pending.length) return failure(409, '這份合約已有待確認的簽署檔。', 'A signed copy of this lease is already pending review.');
+
+    const snapshot = await readPdf(`/storage/v1/object/authenticated/contract-pdfs/${sourcePath}`);
+    const document = await PDFDocument.load(snapshot.bytes);
+    if (document.getPageCount() !== 4 || document.getPages().some(page =>
+        page.getWidth() !== PAGE_SIZE[0] || page.getHeight() !== PAGE_SIZE[1] || page.getRotation().angle !== 0)) {
+        return failure(409, 'PDF 頁數或尺寸與簽署版型不符。', 'The PDF does not match the four-page signing layout.');
+    }
+    const id = crypto.randomUUID();
+    const path = `invites/${id}.pdf`;
+    const upload = await storageRequest(`signing-pilot/${path}`, 'POST', snapshot.bytes, 'application/pdf');
+    if (!upload.ok) throw new Error('Signing source upload failed');
+    let created: Response;
+    try {
+        created = await serviceRequest('/rest/v1/contract_signing_invites', { method: 'POST', body: JSON.stringify({
+            id, contract_id: contractId, tenant_id: tenants[0].id, line_user_id: tenants[0].line_user_id,
+            issued_by: user.id, contract_updated_at: lease.updated_at, source_sha256: snapshot.hash,
+        }) });
+    } catch {
+        // If the response was lost, the insert may already have succeeded.
+        const records = await rows<Invitation>('contract_signing_invites', { id: `eq.${id}`, select: 'id' });
+        if (!records.length) throw new Error('Signing link creation failed');
+        return invitationLink(id);
+    }
+    if (!created.ok) {
+        await storageRequest('signing-pilot', 'DELETE', JSON.stringify({ prefixes: [path] })).catch(() => {});
+        throw new Error('Signing link creation failed');
+    }
+    await purgeExpiredInvitationSources().catch(() => {});
+    return invitationLink(id);
+}
+
+function invitationLink(id: string) {
+    const url = new URL('/liff/signing-pilot/', PORTAL_ORIGIN);
+    url.searchParams.set('invite', id);
+    return Response.json({ url: url.href }, { headers: pilotHeaders() });
+}
+
+async function recordSignedLease(invitation: Invitation, hash: string, bytes: ArrayBuffer) {
+    const path = `pending-signatures/${invitation.contract_id}/online_${invitation.id}_${hash}.pdf`;
+    const upload = await storageRequest(`contract-pdfs/${path}`, 'POST', bytes, 'application/pdf');
+    if (!upload.ok) {
+        const existing = await readPdf(`/storage/v1/object/authenticated/contract-pdfs/${path}`);
+        if (existing.hash !== hash) throw new Error('Existing signing file differs');
+    }
+    const response = await serviceRequest('/rest/v1/rpc/record_online_contract_signature', { method: 'POST', body: JSON.stringify({
+        p_invite: invitation.id, p_line_user: invitation.line_user_id, p_pdf_hash: hash, p_file_size: bytes.byteLength,
+    }) });
+    if (!response.ok) throw new Error('Signing review submission failed');
+    return await response.json() === true;
+}
+
 async function handler(request: Request) {
-    if (request.headers.get('origin') !== PORTAL_ORIGIN) return failure(403, '請從聚空間的簽署測試頁進入。');
+    if (request.headers.get('origin') !== PORTAL_ORIGIN) return failure(403, '請從聚空間的簽署測試頁進入。', 'Please open The Meeting Place signing page.');
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: pilotHeaders() });
-    if (request.method !== 'POST') return failure(405, '請重新開啟簽署測試。');
-    if (!CHANNEL_ID || !SUPABASE_URL || !STORAGE_KEY || !/^U[a-f0-9]{32}$/i.test(PILOT_SUB)) {
-        return failure(503, '手機簽署測試尚未開放。');
+    if (request.method !== 'POST') return failure(405, '請重新開啟簽署測試。', 'Please reopen the signing link.');
+    if (!CHANNEL_ID || !SUPABASE_URL || !STORAGE_KEY) {
+        return failure(503, '手機簽署測試尚未開放。', 'The signing test is not available yet.');
     }
 
     try {
         const body = await readLimitedJson(request);
+        if (body?.action === 'issue') return await issueInvitation(request, body);
         if (!body || typeof body.idToken !== 'string' || !body.idToken || body.idToken.length > 4096) {
-            return failure(401, '請重新登入 LINE。');
+            return failure(401, '請重新登入 LINE。', 'Please sign in to LINE again.');
         }
         const identity = await verifyLineToken(body.idToken);
         if (!identity || identity.aud !== CHANNEL_ID || !Number.isFinite(identity.exp) ||
-            (identity.exp ?? 0) <= Date.now() / 1000) return failure(401, 'LINE 登入已失效，請重新開啟連結。');
-        if (identity.sub !== PILOT_SUB) return failure(403, '這個 LINE 帳號未受邀參加簽署測試。');
-        if (body.contractId !== 'C576') return failure(409, '請重新開啟簽署測試連結，閱讀 C576。');
-
+            (identity.exp ?? 0) <= Date.now() / 1000) return failure(401, 'LINE 登入已失效，請重新開啟連結。', 'Your LINE session expired. Please reopen the link.');
         if (body.action !== 'review-form' && body.action !== 'preview-form' && body.action !== 'sign-form') {
-            return failure(409, '測試頁已更新，請重新開啟 LINE 裡的測試連結。');
+            return failure(409, '測試頁已更新，請重新開啟 LINE 裡的測試連結。', 'The test page has been updated. Please reopen the link in LINE.');
         }
-        const snapshot = await pilotPdf();
-        if (snapshot.hash !== SNAPSHOT_HASH) return failure(409, '測試合約版型已變更，欄位需要重新定位。');
+        let invitation: Invitation | undefined;
+        let snapshotPath = SNAPSHOT_PATH;
+        const live = body.inviteId !== undefined;
+        if (live) {
+            if (typeof body.inviteId !== 'string' || !UUID.test(body.inviteId)) {
+                return failure(400, '簽署連結格式不正確。', 'This signing link is invalid.');
+            }
+            [invitation] = await rows<Invitation>('contract_signing_invites', { id: `eq.${body.inviteId}`, select: '*' });
+            if (!invitation || invitation.line_user_id !== identity.sub) {
+                return failure(403, '請使用簽署連結指定的 LINE 帳號。', 'Please use the LINE account that received this signing link.');
+            }
+            if (Date.parse(invitation.expires_at) <= Date.now()) {
+                return failure(410, '簽署連結已過期，請在 LINE 聯繫小編。', 'This signing link has expired. Please message our team on LINE.');
+            }
+            if (invitation.submitted_at && body.action !== 'sign-form') {
+                return failure(409, '這份合約已送出簽署檔。', 'You have already submitted a signed copy of this lease.');
+            }
+            const lease = await leaseForSigning(invitation.contract_id);
+            const [tenant] = await rows<{ line_user_id: string }>('tenants', { id: `eq.${invitation.tenant_id}`, select: 'line_user_id' });
+            if (!leaseIsOpen(lease) || lease.updated_at !== invitation.contract_updated_at || tenant?.line_user_id !== identity.sub) {
+                return failure(409, '合約或 LINE 綁定已更新，請在 LINE 聯繫小編。', 'The lease or LINE link has changed. Please message our team on LINE.');
+            }
+            snapshotPath = `/storage/v1/object/authenticated/signing-pilot/invites/${invitation.id}.pdf`;
+        } else {
+            if (!/^U[a-f0-9]{32}$/i.test(PILOT_SUB) || identity.sub !== PILOT_SUB) return failure(403, '這個 LINE 帳號未受邀參加簽署測試。', 'This LINE account was not invited to the signing test.');
+            if (body.contractId !== 'C576') return failure(409, '請重新開啟簽署測試連結，閱讀 C576。', 'Please reopen the test link for lease C576.');
+        }
+        const snapshot = await readPdf(snapshotPath);
+        if (snapshot.hash !== (invitation?.source_sha256 ?? SNAPSHOT_HASH)) {
+            return failure(409, '合約版型已變更，請聯繫小編。', 'The lease PDF has changed. Please message our team on LINE.');
+        }
         const headers = { ...pilotHeaders(), 'Content-Type': 'application/pdf', 'X-Contract-SHA256': snapshot.hash };
         const pdfResponse = (bytes: ArrayBuffer, extra = {}) => new Response(bytes, { headers: { ...headers, ...extra } });
         if (body.action === 'review-form') {
-            const pdf = await contractCopy(snapshot.bytes);
+            const pdf = await contractCopy(snapshot.bytes, live);
             const bytes = new Uint8Array(await pdf.save()).buffer;
-            const url = await pdfDownloadUrl(`paper/${await sha256(bytes)}.pdf`, bytes);
-            return pdfResponse(bytes, { 'X-Pilot-Layout': LAYOUT_HEADER, 'X-Pilot-Print-URL': url });
+            const url = invitation ? await signedStorageUrl(`invites/${invitation.id}.pdf`, Math.max(1, Math.floor((Date.parse(invitation.expires_at) - Date.now()) / 1000))) :
+                await pdfDownloadUrl(`paper/${await sha256(bytes)}.pdf`, bytes);
+            if (!url) throw new Error('Lease download unavailable');
+            return pdfResponse(bytes, { 'X-Pilot-Layout': LAYOUT_HEADER, 'X-Pilot-Print-URL': url, 'X-Signing-Contract': invitation?.contract_id ?? 'C576' });
         }
-        if (body.hash !== snapshot.hash) return failure(409, '測試合約已更新，請重新開啟並閱讀。');
-        if (body.action === 'sign-form' && body.consent !== true) return failure(422, '請勾選同意電子簽署。');
+        if (body.hash !== snapshot.hash) return failure(409, '測試合約已更新，請重新開啟並閱讀。', 'The lease has been updated. Please reopen it and review the new version.');
+        if (body.action === 'sign-form' && body.consent !== true) return failure(422, '請勾選同意電子簽署。', 'Please check the box to agree to electronic signing.');
         const { values, error } = readFields(body.values);
-        if (!values) return failure(422, error);
+        if (!values) return failure(422, ...error);
 
-        const pdf = await contractCopy(snapshot.bytes);
+        const pdf = await contractCopy(snapshot.bytes, live);
         const latin = await pdf.embedFont(StandardFonts.Helvetica);
         let chinese: PDFFont | undefined;
         let supported: Set<number> | undefined;
@@ -343,24 +512,27 @@ async function handler(request: Request) {
                 }
                 font = chinese;
                 if (Array.from(value).some(character => !supported?.has(character.codePointAt(0)!))) {
-                    return failure(422, `「${field.label}」有 PDF 無法顯示的字元，請更換測試資料。`);
+                    return failure(422, `「${field.label}」有 PDF 無法顯示的字元，請更換測試資料。`, `The PDF font does not support some characters in “${field.labelEn}”. Please enter different test details.`);
                 }
             }
             if (!drawTextField(page, field, value, font)) {
-                return failure(422, `「${field.label}」的內容超出原欄位，請縮短後再試。`);
+                return failure(422, `「${field.label}」的內容超出原欄位，請縮短後再試。`, `The text in “${field.labelEn}” is too long for the PDF field. Please shorten it.`);
             }
         }
         const bytes = new Uint8Array(await pdf.save()).buffer;
         const previewHash = await sha256(bytes);
         if (body.action === 'preview-form') return pdfResponse(bytes, { 'X-Pilot-Preview-SHA256': previewHash });
-        if (body.previewHash !== previewHash) return failure(409, '確認的 PDF 已變更，請回上一頁重新預覽。');
+        if (body.previewHash !== previewHash) return failure(409, '確認的 PDF 已變更，請回上一頁重新預覽。', 'The PDF has changed. Go back and preview it again.');
+        if (invitation && !await recordSignedLease(invitation, previewHash, bytes)) {
+            return failure(409, '這份簽署檔無法送審，請在 LINE 聯繫小編。', 'This signed copy could not be submitted for review. Please message our team on LINE.');
+        }
         const today = Math.floor(Date.now() / (DOWNLOAD_TTL * 1000));
         const filename = `${today}-${previewHash}.pdf`;
         const url = await pdfDownloadUrl(`copies/${filename}`, bytes);
         await removeOldTestCopies(today).catch(() => {});
         return Response.json({ url }, { headers: pilotHeaders() });
     } catch {
-        return failure(502, '暫時無法完成測試，請稍後再試。');
+        return failure(502, '暫時無法完成測試，請稍後再試。', 'The signing test could not be completed. Please try again shortly.');
     }
 }
 
