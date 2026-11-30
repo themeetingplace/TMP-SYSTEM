@@ -1,6 +1,6 @@
-﻿import { mockData, monthlyChartData, invoiceMonth, lastNMonths, isUnsettled, currentMonth, getSortedBuildings, bedOccupied, isPreCutoff } from '../data.js';
+﻿import { mockData, monthlyChartData, invoiceMonth, lastNMonths, isUnsettled, currentMonth, getSortedBuildings, isPreCutoff } from '../data.js';
 import { emptyState } from '../utils/emptyState.js';
-import { store } from '../data.js';
+import { getBedOccupancy, store } from '../data.js';
 import { openConfirm, showToast, refreshView } from '../utils/ui.js';
 import { escapeHtml as esc } from '../utils/escape.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
@@ -11,6 +11,7 @@ import { findRenewalAskCandidates, findRenewalAskCandidatesNoLine } from '../uti
 import { findRenewalConfirmCandidates, findDeclinePendingCandidates, findInquiryPendingCandidates } from '../utils/autoRenewalProcessor.js';
 import { previewRenewalFor } from '../utils/paymentNoticeMessage.js';
 import { findRenewalSuccessor, hasContractRenewed } from '../utils/renewalSuccessor.js';
+import { occupancyDateISO } from '../utils/occupancyContractChains.js';
 import { isDashboardVerificationCandidate } from '../utils/dashboardVerification.js';
 import {
     getDismissedNotificationIds,
@@ -39,40 +40,24 @@ function buildEmptyBedsByProperty(properties, mode = getMode()) {
     sortedBuildings.forEach(b => {
         propertiesByArea[b.name] = {
             total: 0,
-            active: 0,    // 居住中 (合約期內 + startDate<=today<=endDate)
-            snoozed: 0,   // 暫緩 (有合約但未到入住日 或 過期未決策)
-            vacant: 0,    // 空床 (完全無 active/snoozed 合約)
+            active: 0,
+            snoozed: 0,
+            vacant: 0,
             vacantByGender: { '男': 0, '女': 0, '不限': 0 }
         };
     });
 
     // 反查 buildingId → name (避免靠床位名 regex)
     const buildingNameById = new Map(sortedBuildings.map(b => [b.id, b.name]));
-    const todayStr = new Date().toISOString().slice(0, 10);
-    // 3-state semantics 對齊住房一覽:
-    //   active (居住):  有 active/snoozed 合約 + startDate <= today <= endDate
-    //   snoozed (暫緩): 有合約但 startDate 未到 OR endDate 已過 (待決策 / 待入住)
-    //   vacant (空床):  完全無 active/snoozed 合約
-    const bedState = (propName) => {
-        const cs = mockData.contracts.filter(c =>
-            c.propertyName === propName &&
-            (c.renewalState === 'active' || c.renewalState === 'snoozed')
-        );
-        if (cs.length === 0) return 'vacant';
-        const hasCurrent = cs.some(c =>
-            c.startDate && c.endDate &&
-            c.startDate <= todayStr && c.endDate >= todayStr
-        );
-        return hasCurrent ? 'active' : 'snoozed';
-    };
+    const todayStr = occupancyDateISO();
     properties.forEach(prop => {
         const areaName = buildingNameById.get(prop.buildingId);
         if (!areaName || !propertiesByArea[areaName]) return;
         const area = propertiesByArea[areaName];
         area.total++;
-        const s = bedState(prop.name);
-        if (s === 'active') area.active++;
-        else if (s === 'snoozed') area.snoozed++;
+        const { current, future } = getBedOccupancy(prop, todayStr);
+        if (current) area.active++;
+        else if (future) area.snoozed++;
         else {
             area.vacant++;
             const g = prop.gender || '不限';
@@ -391,12 +376,14 @@ export function renderDashboard() {
     const mode = getMode();
     const filtered = modeFilteredData(mode);
     const { properties, contracts, maintenances, invoices } = filtered;
+    const emptyBedsByProperty = buildEmptyBedsByProperty(properties, mode);
+    const occupancy = Object.values(emptyBedsByProperty);
     // 即時計算 metrics — 不再讀 mockData.metrics (避免清資料後快取殘留)
     const actualAmt = (i) => i.paidAmount != null && i.paidAmount > 0 ? i.paidAmount : (i.amount || 0);
     const thisMonthStr = new Date().toISOString().slice(0, 7);
     const metrics = {
-        totalProperties: properties.length,
-        rentedProperties: properties.filter(p => bedOccupied(p.name)).length,
+        totalProperties: occupancy.reduce((total, area) => total + area.total, 0),
+        rentedProperties: occupancy.reduce((total, area) => total + area.active, 0),
         pendingContracts: contracts.filter(c => c.status === '待簽署' && c.renewalState === 'active').length,
         pendingMaintenances: maintenances.filter(m => m.status !== '已完成').length,
         monthlyIncome: invoices
@@ -404,7 +391,6 @@ export function renderDashboard() {
             .filter(i => i.direction === 'in' && (i.paidDate || i.dueDate || '').startsWith(thisMonthStr))
             .reduce((s, i) => s + actualAmt(i), 0)
     };
-    const emptyBedsByProperty = buildEmptyBedsByProperty(properties);
     // 維持系統設定的館別順序（不再 .sort() 改成字典序）
     const propertyNames = Object.keys(emptyBedsByProperty);
     const firstProperty = propertyNames[0];

@@ -6,14 +6,14 @@
 //   * 月份欄數依視窗寬度自動算 (從上個月起，向後填滿空間)
 //   * 顏色：今天=綠 / 本月=橘 / 過去=灰 / 未來=藍 / 已退房 row 整列灰
 
-import { mockData, formatRoomType, getSortedBuildings, isSettled, needsDecision } from '../data.js';
+import { mockData, formatRoomType, getSortedBuildings, isSettled, needsDecision, getBedOccupancy, getContractsForBed } from '../data.js';
 import { showTenantNoteEditor, showTenantDetails } from './tenants.js';
 import { getMode } from '../utils/appMode.js';
 import { currentModeBuildingIdSet } from '../utils/modeFilter.js';
 import { showPropertyDetails, showCheckinAssignmentForm } from './properties.js';
 import { showContractDetails, confirmTerminate, confirmRenew, confirmSnooze } from './contracts.js';
 import { emptyState } from '../utils/emptyState.js';
-import { buildRenderableOccupancyChains } from '../utils/occupancyContractChains.js';
+import { buildRenderableOccupancyChains, occupancyDateISO } from '../utils/occupancyContractChains.js';
 import { canHelperView, isOperationsReadOnly } from '../utils/helperAccess.js';
 
 const START_OFFSET = -1; // 顯示從上個月開始
@@ -163,20 +163,6 @@ function rentCellFor(contract, month, today) {
 
 // 取得某床位所有 active / snoozed 合約，依 start_date 升冪排列
 // 一床可能同時有：現任(已 active 中) + 接續(未來 active，例如續租 or 換人)
-function getBedContracts(bed) {
-    return contractsForBed(bed)
-        .filter(c => c.renewalState === 'active' || c.renewalState === 'snoozed')
-        .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
-}
-
-function contractsForBed(bed) {
-    const uniqueName = mockData.properties.filter(p => p.name === bed.name).length === 1;
-    return mockData.contracts.filter(c => {
-        if (c.propertyId) return c.propertyId === bed.id;
-        return c.propertyName === bed.name && (c.buildingId ? c.buildingId === bed.buildingId : uniqueName);
-    });
-}
-
 // 渲染「續租鏈」的列 — 同租客接續續租合併成一列
 // chain[0] = 原始合約, chain[chain.length-1] = 最新/當前合約 (操作按鈕對應這個)
 function renderContractRow(bed, chain, months, today, stripeClass, todayStr) {
@@ -283,9 +269,9 @@ function renderVacantRow(bed, months, stripeClass = '') {
 function renderRow(bed, months, today, stripeClass = '') {
     // renewed 合約雖然不單獨顯示，仍需作為兩期 active 合約之間的續租橋樑。
     // 例如 A(active) → B(renewed) → C(active) 必須維持同一列。
-    const chains = buildRenderableOccupancyChains(contractsForBed(bed));
+    const chains = buildRenderableOccupancyChains(getContractsForBed(bed));
     if (chains.length === 0) return renderVacantRow(bed, months, stripeClass);
-    const todayStr = today.toISOString().slice(0, 10);
+    const todayStr = occupancyDateISO(today);
     return chains
         .map(chain => renderContractRow(bed, chain, months, today, stripeClass, todayStr))
         .join('');
@@ -314,19 +300,14 @@ function renderBuildingTable(building, months, today) {
     });
     const sortedRoomNumbers = [...roomMap.keys()].sort((a, b) => Number(a) - Number(b));
     const colCount = 4 + months.length;
+    const dateISO = occupancyDateISO(today);
+    const bedStates = new Map(beds.map(bed => [bed, getBedOccupancy(bed, dateISO)]));
 
     const rows = sortedRoomNumbers.map((rn, idx) => {
         const roomBeds = roomMap.get(rn);
         const sample = roomBeds[0];
         const roomTypeLabel = formatRoomType(sample?.gender, sample?.capacity);
-        // 該房間有幾床是「實際有人住」— 跟 display 邏輯對齊
-        // 「床位上有名字 = 居住」: 有 active/snoozed 合約且 startDate <= today (合約是否過期不論)
-        // (P2 用戶 2026-06-16: 之前 spans-today 嚴格判定漏掉合約已過期但 bed.tenant 還在的情況)
-        const todayStrForCount = today.toISOString().slice(0, 10);
-        const rentedInRoom = roomBeds.filter(b => {
-            const cs = getBedContracts(b);
-            return cs.some(c => c.startDate && c.startDate <= todayStrForCount);
-        }).length;
+        const rentedInRoom = roomBeds.filter(bed => bedStates.get(bed).current).length;
         const stripeClass = idx % 2 === 0 ? 'occ-room-stripe-a' : 'occ-room-stripe-b';
 
         const headerRow = `
@@ -356,12 +337,8 @@ function renderBuildingTable(building, months, today) {
         `<th class="${m.isCurrent ? 'occ-this-month-header' : ''}"><span class="occ-month-full">${m.label}</span><span class="occ-month-short">${m.shortLabel}</span></th>`
     ).join('');
 
-    // 統計：active = 有現任合約，vacant = 沒任何 active/snoozed
-    const todayStrStats = today.toISOString().slice(0, 10);
-    const stats = beds.reduce((acc, b) => {
-        const cs = getBedContracts(b);
-        const hasCurrent = cs.some(c => c.startDate <= todayStrStats && c.endDate >= todayStrStats);
-        const key = hasCurrent ? 'active' : (cs.length > 0 ? 'snoozed' : 'vacant');
+    const stats = [...bedStates.values()].reduce((acc, { current, future }) => {
+        const key = current ? 'active' : (future ? 'snoozed' : 'vacant');
         acc[key] = (acc[key] || 0) + 1;
         return acc;
     }, {});
@@ -409,16 +386,13 @@ function renderMobileBuildingsList() {
     const allowedBuildingIds = currentModeBuildingIdSet(getMode());
     const buildings = getSortedBuildings({ activeOnly: true })
         .filter(b => allowedBuildingIds.has(b.id));
-    const today = new Date().toISOString().slice(0, 10);
+    const today = occupancyDateISO();
     if (!buildings.length) {
         return emptyState({ mode: 'block', icon: 'ph-buildings', title: '尚無館別資料', hint: '請先到房源管理新增館別' });
     }
     const cards = buildings.map(b => {
         const beds = mockData.properties.filter(p => p.buildingId === b.id);
-        const rented = beds.filter(bed => {
-            const cs = getBedContracts(bed);
-            return cs.some(c => c.startDate <= today && c.endDate >= today);
-        }).length;
+        const rented = beds.filter(bed => getBedOccupancy(bed, today).current).length;
         const occRate = beds.length ? Math.round(rented / beds.length * 100) : 0;
         const occColor = occRate >= 80 ? 'var(--color-success)'
             : occRate >= 50 ? 'var(--color-warning)' : 'var(--color-danger)';
@@ -456,14 +430,11 @@ function renderMobileRoomsList(buildingId) {
         roomMap.get(b.roomNumber).push(b);
     });
     const roomNumbers = Array.from(roomMap.keys()).sort((a, b) => a - b);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = occupancyDateISO();
 
     const cards = roomNumbers.map(rn => {
         const rmBeds = roomMap.get(rn);
-        const rented = rmBeds.filter(p => {
-            const cs = getBedContracts(p);
-            return cs.some(c => c.startDate <= today && c.endDate >= today);
-        }).length;
+        const rented = rmBeds.filter(bed => getBedOccupancy(bed, today).current).length;
         const sample = rmBeds[0];
         const typeLabel = formatRoomType(sample?.gender, sample?.capacity);
         return `
@@ -499,12 +470,10 @@ function renderMobileBedsList(buildingId, roomNumber) {
     const beds = mockData.properties
         .filter(p => p.buildingId === buildingId && p.roomNumber === Number(roomNumber))
         .sort((a, b) => (a.bedLetter || '').localeCompare(b.bedLetter || ''));
-    const today = new Date().toISOString().slice(0, 10);
+    const today = occupancyDateISO();
 
     const cards = beds.map(b => {
-        const cs = getBedContracts(b);
-        const current = cs.find(c => c.startDate <= today && c.endDate >= today);
-        const future = cs.find(c => c.startDate > today);
+        const { current, future } = getBedOccupancy(b, today);
         const statusBadge = current
             ? `<span class="status-badge success">居住中</span>`
             : (future

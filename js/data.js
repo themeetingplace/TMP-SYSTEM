@@ -3,6 +3,7 @@ import { supabase } from './supabase.js';
 import { RENEWAL_THRESHOLDS } from './constants.js';
 import { isHistoricalBundleMatch } from './utils/bundleAudit.js';
 import { calculateOccupancySnapshot, listOccupiedContracts } from './utils/occupancySnapshot.js';
+import { bedOccupancyOn, contractsForOccupancyBed, occupancyDateISO } from './utils/occupancyContractChains.js';
 
 // Mock Data simulating Supabase responses (fallback)
 export const mockData = {
@@ -619,17 +620,18 @@ export function activeContractFor(propertyName) {
     ) || null;
 }
 
-// 床位是否「實際有人住」— 對齊住房一覽顯示邏輯
-// 規則: renewalState='active' 或 'snoozed' 且 startDate <= today (已入住，不論合約是否過期)
-// 「床位上有名字 = 居住」(2026-06-16 用戶要求)
+export function getContractsForBed(bed) {
+    return contractsForOccupancyBed(bed, mockData.properties, mockData.contracts);
+}
+
+export function getBedOccupancy(bed, dateISO = occupancyDateISO()) {
+    return bedOccupancyOn(getContractsForBed(bed), dateISO);
+}
+
 export function bedOccupied(propertyName, today = new Date()) {
     if (!propertyName) return false;
-    const todayStr = today.toISOString().slice(0, 10);
-    return mockData.contracts.some(c =>
-        c.propertyName === propertyName
-        && (c.renewalState === 'active' || c.renewalState === 'snoozed')
-        && c.startDate && c.startDate <= todayStr
-    );
+    const dateISO = occupancyDateISO(today);
+    return mockData.properties.some(bed => bed.name === propertyName && getBedOccupancy(bed, dateISO).current);
 }
 
 // 找指定租客目前的「進行中」合約 (一個人同時只該有一份 active)
@@ -3140,8 +3142,9 @@ function invoicePaidValue(inv) {
 // 隨資料變動自動重算 dashboard 指標 + 持久化
 function recalcMetrics() {
     const props = mockData.properties;
+    const dateISO = occupancyDateISO();
     mockData.metrics.totalProperties = props.length;
-    mockData.metrics.rentedProperties = props.filter(p => bedOccupied(p.name)).length;
+    mockData.metrics.rentedProperties = props.filter(p => getBedOccupancy(p, dateISO).current).length;
     mockData.metrics.pendingContracts = mockData.contracts.filter(c => c.status === '待簽署').length;
     mockData.metrics.pendingMaintenances = mockData.maintenances.filter(m => m.status !== '已完成').length;
     // 月入帳：所有收款 invoice 的實收金額 (含部分繳款) — 跟 finance.js 的 actualAmount 對齊
