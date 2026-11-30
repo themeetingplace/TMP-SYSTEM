@@ -1,23 +1,49 @@
-import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1';
+import { PDFDocument, StandardFonts, rgb, type PDFPage, type PDFFont } from 'npm:pdf-lib@1.17.1';
+import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 
 const PORTAL_ORIGIN = 'https://themeetingplace-pms.pages.dev';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const STORAGE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const SNAPSHOT_PATH = '/storage/v1/object/authenticated/signing-pilot/c576-pilot.pdf';
+const SNAPSHOT_HASH = 'badaf24825e8aa78bdf1f12c1fa923b5e3214f990eabf745542a481836f49a6f';
+const PAGE_SIZE = [612, 792] as const;
 const CHANNEL_ID = Deno.env.get('LINE_CHANNEL_ID') ?? '';
 const PILOT_SUB = Deno.env.get('SIGNING_PILOT_LINE_SUB') ?? '';
-const MAX_BODY_BYTES = 32768;
+const MAX_BODY_BYTES = 65536;
 const MAX_POINTS = 1000;
 
 type Point = [number, number];
-type PilotRequest = { action?: unknown; contractId?: unknown; idToken?: unknown; hash?: unknown; consent?: unknown; strokes?: unknown };
+type PilotRequest = { action?: unknown; contractId?: unknown; idToken?: unknown; hash?: unknown; consent?: unknown; values?: unknown };
+type Kind = 'text' | 'address' | 'tel' | 'email' | 'date' | 'signature';
+type Box = readonly [left: number, top: number, width: number, height: number];
+type Field = { id: string; label: string; page: number; kind: Kind; box: Box; required?: boolean; max?: number; dateParts?: readonly [number, number][] };
+
+// Top-left PDF coordinates in points. The layout is valid for the pinned, shared co-living template.
+const FIELDS: Field[] = [
+    { id: 'leaseSignature', label: '住宅轉租契約・乙方簽章', page: 1, kind: 'signature', box: [293, 94, 129, 26], required: true },
+    { id: 'identity', label: '身分證／護照號碼', page: 1, kind: 'text', box: [396, 190, 155, 18], required: true, max: 30 },
+    { id: 'registeredAddress', label: '戶籍地址', page: 1, kind: 'address', box: [361, 211, 200, 19], max: 70 },
+    { id: 'mailingAddress', label: '通訊地址', page: 1, kind: 'address', box: [361, 232, 200, 19], max: 70 },
+    { id: 'phone', label: '租客電話', page: 1, kind: 'tel', box: [343, 253, 209, 18], required: true, max: 36 },
+    { id: 'email', label: '租客 Email', page: 1, kind: 'email', box: [347, 274, 205, 18], max: 100 },
+    { id: 'emergencyName', label: '緊急聯絡人姓名', page: 1, kind: 'text', box: [343, 314, 81, 16], required: true, max: 40 },
+    { id: 'emergencyRelationship', label: '緊急聯絡人關係', page: 1, kind: 'text', box: [458, 314, 97, 16], max: 25 },
+    { id: 'emergencyPhone', label: '緊急聯絡人電話', page: 1, kind: 'tel', box: [343, 332, 209, 16], required: true, max: 36 },
+    { id: 'emergencyEmail', label: '緊急聯絡人 Email', page: 1, kind: 'email', box: [347, 350, 213, 16], max: 100 },
+    { id: 'rulesSignature', label: '共居生活公約・乙方簽章', page: 4, kind: 'signature', box: [269.3, 438, 105.6, 17], required: true },
+    { id: 'rulesDate', label: '共居生活公約・簽署日期', page: 4, kind: 'date', box: [414, 437, 100, 19], required: true, dateParts: [[414, 440.2], [450.7, 477], [487.5, 513.7]] },
+    { id: 'privacySignature', label: '個人資料蒐集告知・乙方簽章', page: 4, kind: 'signature', box: [269.3, 676.6, 105.6, 17], required: true },
+    { id: 'privacyDate', label: '個人資料蒐集告知・簽署日期', page: 4, kind: 'date', box: [414, 675.6, 100, 19], required: true, dateParts: [[414, 440.2], [450.7, 477], [487.5, 513.7]] },
+];
+const LAYOUT_HEADER = encodeURIComponent(JSON.stringify({ pageSize: PAGE_SIZE, fields: FIELDS }));
+const INK = rgb(0.08, 0.15, 0.19);
 
 function pilotHeaders() {
     return {
         'Access-Control-Allow-Origin': PORTAL_ORIGIN,
         'Access-Control-Allow-Headers': 'content-type, apikey',
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Expose-Headers': 'X-Contract-SHA256',
+        'Access-Control-Expose-Headers': 'X-Contract-SHA256, X-Pilot-Layout',
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
         'Vary': 'Origin',
@@ -91,20 +117,101 @@ async function pilotPdf() {
     return { bytes, hash };
 }
 
-async function signedCopy(sample: ArrayBuffer, strokes: Point[][]): Promise<Uint8Array> {
-    const pdf = await PDFDocument.load(sample);
-    const page = pdf.getPage(pdf.getPageCount() - 1);
-    const at = ([x, y]: Point) => ({ x: 40 + x * 360, y: 114 - y * 44 });
+function isCalendarDate(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number(value.slice(0, 4)) < 1900) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function readFields(value: unknown) {
+    const values = new Map<string, string | Point[][]>();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: '請填寫合約欄位。' };
+    const submitted = value as Record<string, unknown>;
+    if (Object.keys(submitted).some(id => !FIELDS.some(field => field.id === id))) {
+        return { error: '合約有無法編輯的欄位，請重新開啟測試連結。' };
+    }
+    for (const field of FIELDS) {
+        const entry = submitted[field.id];
+        if (field.kind === 'signature') {
+            if (!validStrokes(entry)) return { error: `請完成「${field.label}」。` };
+            values.set(field.id, entry);
+            continue;
+        }
+        if (entry == null && !field.required) continue;
+        if (typeof entry !== 'string' || entry.length > (field.max ?? 10) || /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/u.test(entry)) {
+            return { error: `請檢查「${field.label}」的內容與長度。` };
+        }
+        const text = entry.trim();
+        if (!text && !field.required) continue;
+        if (!text || (field.kind === 'date' && !isCalendarDate(text)) ||
+            (field.kind === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text))) {
+            return { error: `請填寫有效的「${field.label}」。` };
+        }
+        values.set(field.id, text);
+    }
+    return { values };
+}
+
+async function contractCopy(sample: ArrayBuffer) {
+    const source = await PDFDocument.load(sample);
+    const copy = await PDFDocument.create();
+    for (const page of await copy.copyPages(source, [0, 1, 2, 3])) {
+        const { width, height } = page.getSize();
+        if (width !== PAGE_SIZE[0] || height !== PAGE_SIZE[1] || page.getRotation().angle !== 0) {
+            throw new Error('Unexpected pilot page layout');
+        }
+        const annotations = page.node.Annots();
+        if (annotations) {
+            // The flattened source retains two references to widgets that are already gone.
+            for (let index = annotations.size() - 1; index >= 0; index--) {
+                if (!copy.context.lookup(annotations.get(index))) annotations.remove(index);
+            }
+        }
+        copy.addPage(page);
+    }
+    copy.setTitle('C576 手機合約測試');
+    return copy;
+}
+
+function drawSignature(page: PDFPage, box: Box, strokes: Point[][]) {
+    const [left, top, width, height] = box;
+    const inkHeight = height - 3;
+    const inkWidth = Math.min(width - 4, inkHeight * 2.5);
+    const at = ([x, y]: Point) => ({ x: left + (width - inkWidth) / 2 + x * inkWidth, y: page.getHeight() - top - 1 - y * inkHeight });
     for (const stroke of strokes) {
         for (let i = 1; i < stroke.length; i++) {
-            page.drawLine({ start: at(stroke[i - 1]), end: at(stroke[i]), color: rgb(0.12, 0.16, 0.12), thickness: 1.1 });
+            page.drawLine({ start: at(stroke[i - 1]), end: at(stroke[i]), color: INK, thickness: 0.9 });
         }
     }
-    const font = await pdf.embedFont(StandardFonts.Helvetica);
-    page.drawText(`Demo signed at ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`, {
-        x: 40, y: 59, size: 7, font, color: rgb(0.36, 0.37, 0.33),
-    });
-    return pdf.save();
+}
+
+function drawTextField(page: PDFPage, field: Field, value: string, font: PDFFont) {
+    const [left, top, width, height] = field.box;
+    const baseline = page.getHeight() - top - height + 4;
+    const write = (text: string, x: number, y: number, size: number) => page.drawText(text, { x, y, size, font, color: INK });
+    if (field.dateParts) {
+        value.split('-').forEach((part, index) => {
+            const [start, end] = field.dateParts![index];
+            write(part, (start + end - font.widthOfTextAtSize(part, 9)) / 2, baseline - 1, 9);
+        });
+        return true;
+    }
+    const space = width - 5;
+    const size = Math.min(10, 10 * space / font.widthOfTextAtSize(value, 10));
+    if (size >= 8) {
+        write(value, left + 2, baseline, size);
+        return true;
+    }
+    if (field.kind !== 'address') return false;
+
+    const chars = Array.from(value);
+    let first = '';
+    while (chars.length && font.widthOfTextAtSize(first + chars[0], 8) <= space) first += chars.shift();
+    const second = chars.join('');
+    if (font.widthOfTextAtSize(second, 8) > space) return false;
+    write(first, left + 2, baseline + 8.5, 8);
+    write(second, left + 2, baseline, 8);
+    return true;
 }
 
 async function handler(request: Request) {
@@ -126,16 +233,53 @@ async function handler(request: Request) {
         if (identity.sub !== PILOT_SUB) return failure(403, '這個 LINE 帳號未受邀參加簽署測試。');
         if (body.contractId !== 'C576') return failure(409, '請重新開啟簽署測試連結，閱讀 C576。');
 
-        if (body.action !== 'review' && body.action !== 'sign') return failure(400, '請重新開啟簽署測試。');
-        const snapshot = await pilotPdf();
-        const headers = { ...pilotHeaders(), 'Content-Type': 'application/pdf', 'X-Contract-SHA256': snapshot.hash };
-        if (body.action === 'review') return new Response(snapshot.bytes, { headers });
-        if (body.hash !== snapshot.hash) return failure(409, '測試合約已更新，請重新開啟並閱讀。');
-        if (body.consent !== true || !validStrokes(body.strokes)) {
-            return failure(422, '請確認同意並在簽名區完成手寫簽名。');
+        if (body.action !== 'review-form' && body.action !== 'sign-form') {
+            return failure(409, '測試頁已更新，請重新開啟 LINE 裡的測試連結。');
         }
-        const pdf = await signedCopy(snapshot.bytes, body.strokes);
-        return new Response(new Uint8Array(pdf).buffer, { headers });
+        const snapshot = await pilotPdf();
+        if (snapshot.hash !== SNAPSHOT_HASH) return failure(409, '測試合約版型已變更，欄位需要重新定位。');
+        const headers = { ...pilotHeaders(), 'Content-Type': 'application/pdf', 'X-Contract-SHA256': snapshot.hash };
+        const pdfResponse = (bytes: Uint8Array, extra = {}) => new Response(new Uint8Array(bytes).buffer, { headers: { ...headers, ...extra } });
+        if (body.action === 'review-form') {
+            const pdf = await contractCopy(snapshot.bytes);
+            return pdfResponse(await pdf.save(), { 'X-Pilot-Layout': LAYOUT_HEADER });
+        }
+        if (body.hash !== snapshot.hash) return failure(409, '測試合約已更新，請重新開啟並閱讀。');
+        if (body.consent !== true) return failure(422, '請勾選同意電子簽署。');
+        const { values, error } = readFields(body.values);
+        if (!values) return failure(422, error);
+
+        const pdf = await contractCopy(snapshot.bytes);
+        const latin = await pdf.embedFont(StandardFonts.Helvetica);
+        let chinese: PDFFont | undefined;
+        let supported: Set<number> | undefined;
+        for (const field of FIELDS) {
+            const value = values.get(field.id);
+            if (value == null) continue;
+            const page = pdf.getPage(field.page - 1);
+            if (typeof value !== 'string') {
+                drawSignature(page, field.box, value);
+                continue;
+            }
+            let font = latin;
+            if (/[^\x20-\x7E]/.test(value)) {
+                if (!chinese) {
+                    const source = await fetch(`${PORTAL_ORIGIN}/assets/fonts/kaiu.ttf`, { signal: AbortSignal.timeout(8000) });
+                    if (!source.ok) throw new Error('Pilot font unavailable');
+                    pdf.registerFontkit(fontkit);
+                    chinese = await pdf.embedFont(await source.arrayBuffer(), { subset: true });
+                    supported = new Set(chinese.getCharacterSet());
+                }
+                font = chinese;
+                if (Array.from(value).some(character => !supported?.has(character.codePointAt(0)!))) {
+                    return failure(422, `「${field.label}」有 PDF 無法顯示的字元，請更換測試資料。`);
+                }
+            }
+            if (!drawTextField(page, field, value, font)) {
+                return failure(422, `「${field.label}」的內容超出原欄位，請縮短後再試。`);
+            }
+        }
+        return pdfResponse(await pdf.save());
     } catch {
         return failure(502, '暫時無法完成測試，請稍後再試。');
     }

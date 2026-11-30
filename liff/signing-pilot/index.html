@@ -9,9 +9,9 @@
     <meta name="theme-color" content="#f7f4ef">
     <title>手機簽署測試｜聚空間</title>
     <link rel="icon" href="/assets/logo-icon.png">
-    <link rel="stylesheet" href="./pilot.css">
+    <link rel="stylesheet" href="./pilot.css?v=inline-fields">
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
-    <script src="./pilot.js" type="module"></script>
+    <script src="./pilot.js?v=inline-fields" type="module"></script>
 </head>
 <body>
     <main class="portal">
@@ -28,61 +28,55 @@
 
         <div id="flow" hidden>
             <ol class="steps" aria-label="簽署進度">
-                <li data-step="review" aria-current="step">閱讀合約</li>
-                <li data-step="sign">簽署</li>
+                <li data-step="review" aria-current="step">填寫與簽名</li>
+                <li data-step="sign">確認送出</li>
                 <li data-step="done">完成</li>
             </ol>
 
             <section id="review" class="panel" aria-labelledby="review-title">
                 <h1 id="review-title" tabindex="-1">續租測試合約</h1>
-                <p class="caption">C576 · 僅供流程測試</p>
+                <p class="caption">C576 · 僅供測試，可使用虛構資料及暱稱</p>
                 <div class="paper">
                     <div class="paper-tools">
-                        <span>合約預覽</span>
+                        <span>點選合約上的欄位</span>
                         <button id="zoom" class="text-button" type="button" aria-pressed="false">放大查看</button>
                     </div>
                     <div id="contract-view" class="paper-scroll" tabindex="0" role="region" aria-label="完整測試合約">
                         <div id="contract-sheet" class="sheet"></div>
                     </div>
-                    <label class="pdf-page" id="contract-page-label" hidden>頁碼 <select id="contract-page"></select></label>
+                    <div class="paper-navigation">
+                        <label class="pdf-page" id="contract-page-label" hidden>頁碼 <select id="contract-page"></select></label>
+                        <button id="next-field" class="text-button" type="button">下一個欄位 →</button>
+                    </div>
                     <details>
                         <summary>閱讀純文字版</summary>
                         <div id="contract-text" class="contract-text"></div>
                     </details>
                 </div>
+                <p id="field-progress" class="message" role="status"></p>
                 <div class="actions">
-                    <button id="start" class="button primary" type="button">前往簽署</button>
-                    <button id="paper-choice" class="text-button" type="button">我想用紙本簽署</button>
+                    <button id="start" class="button primary" type="button">確認填寫內容</button>
                 </div>
-                <p id="paper-message" class="message" role="status" hidden>已停止電子簽署。正式使用時可由小編協助安排紙本簽約。</p>
             </section>
 
             <section id="sign" class="panel" aria-labelledby="sign-title" hidden>
-                <h1 id="sign-title" tabindex="-1">在手機上簽名</h1>
-                <p class="caption">測試合約 C576</p>
+                <h1 id="sign-title" tabindex="-1">確認測試合約</h1>
+                <p id="review-summary" class="caption"></p>
                 <label class="consent">
                     <input id="consent" type="checkbox">
                     <span>我已閱讀這份測試合約，並同意使用電子方式簽署。</span>
                 </label>
-                <div class="signature-box">
-                    <p id="pad-hint">用手指在下方簽名</p>
-                    <canvas id="signature" aria-describedby="pad-hint" aria-label="手寫簽名區"></canvas>
-                    <div class="signature-footer">
-                        <span>可用暱稱試簽</span>
-                        <button id="clear" class="text-button" type="button">清除重簽</button>
-                    </div>
-                </div>
                 <p id="submit-status" class="message" role="status" hidden></p>
                 <div class="actions">
                     <button id="submit" class="button primary" type="button" disabled>確認簽署並送出</button>
-                    <button id="back" class="text-button" type="button">回看合約</button>
+                    <button id="back" class="text-button" type="button">回合約查看或修改</button>
                 </div>
             </section>
 
             <section id="done" class="panel result" aria-labelledby="done-title" hidden>
                 <div class="result-mark" aria-hidden="true">✓</div>
                 <h1 id="done-title" tabindex="-1">測試簽署完成</h1>
-                <p>已產生附有你剛才簽名的測試副本。</p>
+                <p>填寫內容和簽名已放入合約原頁，可查看或下載測試副本。</p>
                 <div id="signed-view" class="paper-scroll signed-view" tabindex="0" role="region" aria-label="已簽測試合約"></div>
                 <label class="pdf-page" id="signed-page-label" hidden>頁碼 <select id="signed-page"></select></label>
                 <div class="actions">
@@ -92,5 +86,26 @@
             </section>
         </div>
     </main>
+
+    <dialog id="field-editor" class="field-editor" aria-labelledby="field-title">
+        <form id="field-form">
+            <h2 id="field-title"></h2>
+            <div id="text-editor">
+                <input id="field-input" aria-labelledby="field-title" autocomplete="off" spellcheck="false">
+                <p id="field-hint" class="caption"></p>
+            </div>
+            <div id="ink-editor" class="signature-box" hidden>
+                <canvas id="signature" role="img" aria-label="手寫簽名區"></canvas>
+                <div class="signature-footer">
+                    <span>用手指在框內簽名</span>
+                    <button id="clear" class="text-button" type="button">清除重簽</button>
+                </div>
+            </div>
+            <div class="dialog-actions">
+                <button id="field-cancel" class="text-button" type="button">取消</button>
+                <button id="field-save" class="button primary" type="submit">填入合約</button>
+            </div>
+        </form>
+    </dialog>
 </body>
 </html>
