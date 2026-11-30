@@ -16,15 +16,16 @@ const pdfTasks = new Set();
 const strokes = [];
 let pointerId;
 let pointCount = 0;
+let signatureAspect;
 let activeField;
 let lastField;
 let fields = [];
 let pageSize;
 let contractHash = '';
-let signedUrl = '';
 let busy = false;
 let pdfjs;
 let contract;
+let preview;
 
 async function requestPilot(action, payload = {}) {
     const response = await fetch(endpoint, {
@@ -71,11 +72,12 @@ function showFieldValue(button, field) {
         }
         const ns = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(ns, 'svg');
-        svg.setAttribute('viewBox', '0 0 250 100');
+        const width = value.aspect * 100;
+        svg.setAttribute('viewBox', '0 0 ' + width + ' 100');
         svg.setAttribute('aria-hidden', 'true');
-        for (const stroke of value) {
+        for (const stroke of value.strokes) {
             const line = document.createElementNS(ns, 'polyline');
-            line.setAttribute('points', stroke.map(([x, y]) => [x * 250, y * 100].join(',')).join(' '));
+            line.setAttribute('points', stroke.map(([x, y]) => [x * width, y * 100].join(',')).join(' '));
             svg.append(line);
         }
         button.append(svg);
@@ -96,7 +98,7 @@ function showFieldValue(button, field) {
     button.textContent = value ?? (field.kind === 'date' ? '選擇日期' : '');
 }
 
-async function drawPdf(bytes, destination, { pageId, textDestination, editable = false }) {
+async function drawPdf(bytes, destination, { pageId, editable = false }) {
     pdfjs ||= await import(PDFJS + 'legacy/build/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'legacy/build/pdf.worker.min.mjs';
     const task = pdfjs.getDocument({
@@ -108,7 +110,10 @@ async function drawPdf(bytes, destination, { pageId, textDestination, editable =
     });
     pdfTasks.add(task);
     const pdf = await task.promise;
-    const select = byId(pageId);
+    const navigation = byId(pageId);
+    const previous = navigation.querySelector('[data-page="previous"]');
+    const next = navigation.querySelector('[data-page="next"]');
+    const count = navigation.querySelector('[data-page="count"]');
     let generation = 0;
     let activeRender;
     let renderedPage;
@@ -117,20 +122,19 @@ async function drawPdf(bytes, destination, { pageId, textDestination, editable =
     async function render(number) {
         if (number === renderedPage && number === requestedPage) return;
         requestedPage = number;
-        select.value = String(number);
         const current = ++generation;
         activeRender?.cancel();
-        const page = await pdf.getPage(number);
-        if (current !== generation) return;
-        const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: Math.min(2.5, 1800 / Math.max(base.width, base.height)) });
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        canvas.setAttribute('role', 'img');
-        canvas.setAttribute('aria-label', '測試合約第 ' + number + ' 頁');
-
+        previous.disabled = next.disabled = true;
         try {
+            const page = await pdf.getPage(number);
+            if (current !== generation) return;
+            const base = page.getViewport({ scale: 1 });
+            const viewport = page.getViewport({ scale: Math.min(2.5, 1800 / Math.max(base.width, base.height)) });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+            canvas.setAttribute('role', 'img');
+            canvas.setAttribute('aria-label', '測試合約第 ' + number + ' 頁');
             activeRender = page.render({ canvas, viewport });
             await activeRender.promise;
             if (current !== generation) return;
@@ -138,26 +142,37 @@ async function drawPdf(bytes, destination, { pageId, textDestination, editable =
             destination.replaceChildren(canvas, ...buttons);
             renderedPage = number;
             destination.closest('.paper-scroll')?.scrollTo({ top: 0, left: 0 });
-            if (textDestination) {
-                const text = await page.getTextContent();
-                if (current === generation) textDestination.textContent = text.items.map(item => item.str + (item.hasEOL ? '\n' : '')).join('');
-            }
         } catch (error) {
             if (error.name === 'RenderingCancelledException' || current !== generation) return;
             renderedPage = undefined;
             destination.textContent = '無法顯示這一頁，請切換頁碼重試。';
             throw error;
+        } finally {
+            if (current === generation) {
+                count.textContent = number + ' / ' + pdf.numPages;
+                previous.disabled = number <= 1;
+                next.disabled = number >= pdf.numPages;
+            }
         }
     }
 
-    select.replaceChildren(...Array.from({ length: pdf.numPages }, (_, index) => {
-        const number = index + 1;
-        return new Option(number + ' / ' + pdf.numPages, String(number));
-    }));
     await render(1);
-    byId(pageId + '-label').hidden = pdf.numPages < 2;
-    select.onchange = () => { void render(Number(select.value)).catch(() => {}); };
-    return { render };
+    navigation.hidden = pdf.numPages < 2;
+    previous.onclick = () => { void render(requestedPage - 1).catch(() => {}); };
+    next.onclick = () => { void render(requestedPage + 1).catch(() => {}); };
+    return {
+        render,
+        isOnPage: page => page === renderedPage && page === requestedPage,
+        dispose() {
+            generation++;
+            activeRender?.cancel();
+            previous.onclick = next.onclick = null;
+            navigation.hidden = true;
+            destination.replaceChildren();
+            pdfTasks.delete(task);
+            void task.destroy().catch(() => {});
+        },
+    };
 }
 
 function showStep(step) {
@@ -185,9 +200,12 @@ function taipeiDate() {
 }
 
 function openEditor(field) {
+    if (busy) return;
     activeField = field;
     lastField = field;
     const signature = field.kind === 'signature';
+    const value = values.get(field.id);
+    editor.classList.toggle('signature-editor', signature);
     byId('field-title').textContent = field.label;
     byId('ink-editor').hidden = !signature;
     byId('text-editor').hidden = signature;
@@ -195,21 +213,32 @@ function openEditor(field) {
     input.required = !signature && Boolean(field.required);
     input.type = ['date', 'tel', 'email'].includes(field.kind) ? field.kind : 'text';
     input.maxLength = field.max ?? 10;
-    input.value = signature ? '' : values.get(field.id) ?? (field.kind === 'date' ? taipeiDate() : '');
+    input.value = signature ? '' : value ?? (field.kind === 'date' ? taipeiDate() : '');
+    input.setCustomValidity('');
     byId('field-hint').textContent = field.required ? '必填' : '選填';
     byId('field-save').textContent = signature ? '將簽名填入合約' : '填入合約';
-    strokes.splice(0, strokes.length, ...(signature ? structuredClone(values.get(field.id) ?? []) : []));
+    strokes.splice(0, strokes.length, ...(signature ? structuredClone(value?.strokes ?? []) : []));
+    signatureAspect = signature ? value?.aspect : undefined;
     pointCount = strokes.reduce((sum, stroke) => sum + stroke.length, 0);
     pointerId = undefined;
-    byId('field-save').disabled = signature && !pointCount;
-    editor.showModal();
-    if (signature) paintSignature();
-    else input.focus();
+    byId('field-next').hidden = !fields[fields.indexOf(field) + 1];
+    setFieldActions(signature && !pointCount);
+    if (!editor.open) editor.showModal();
+    if (signature) {
+        byId('field-cancel').focus({ preventScroll: true });
+        paintSignature();
+    } else input.focus();
 }
 
 async function locateField(field) {
+    if (busy) return;
+    const replacing = editor.open ? activeField : undefined;
     try {
-        await contract.render(field.page);
+        if (!contract.isOnPage(field.page)) {
+            if (replacing) setFieldActions(true);
+            await contract.render(field.page);
+            if (replacing && (!editor.open || activeField !== replacing)) return;
+        }
         const button = byId('contract-sheet').querySelector('[data-field="' + field.id + '"]');
         if (!button) return;
         const rect = button.getBoundingClientRect();
@@ -221,8 +250,20 @@ async function locateField(field) {
         button.focus({ preventScroll: true });
         openEditor(field);
     } catch {
+        if (replacing && editor.open && activeField === replacing) setFieldActions(false);
         byId('field-progress').textContent = '無法開啟欄位，請切換頁碼後再試。';
     }
+}
+
+function setFieldActions(disabled) {
+    byId('field-save').disabled = byId('field-next').disabled = disabled;
+}
+
+function signatureFrame(rect) {
+    signatureAspect ??= rect.width / rect.height;
+    const height = Math.min(rect.height, rect.width / signatureAspect);
+    const width = height * signatureAspect;
+    return { width, height, x: (rect.width - width) / 2, y: (rect.height - height) / 2 };
 }
 
 function paintSignature() {
@@ -240,11 +281,12 @@ function paintSignature() {
     ctx.lineWidth = 2.3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    const frame = signatureFrame(rect);
     for (const stroke of strokes) {
         ctx.beginPath();
         stroke.forEach(([x, y], index) => {
-            if (index === 0) ctx.moveTo(x * rect.width, y * rect.height);
-            else ctx.lineTo(x * rect.width, y * rect.height);
+            if (index === 0) ctx.moveTo(frame.x + x * frame.width, frame.y + y * frame.height);
+            else ctx.lineTo(frame.x + x * frame.width, frame.y + y * frame.height);
         });
         ctx.stroke();
     }
@@ -253,8 +295,9 @@ function paintSignature() {
 function appendPoint(event) {
     if (pointCount >= 1000) return;
     const rect = pad.getBoundingClientRect();
+    const frame = signatureFrame(rect);
     const scale = value => Math.round(Math.max(0, Math.min(1, value)) * 10000) / 10000;
-    const point = [scale((event.clientX - rect.left) / rect.width), scale((event.clientY - rect.top) / rect.height)];
+    const point = [scale((event.clientX - rect.left - frame.x) / frame.width), scale((event.clientY - rect.top - frame.y) / frame.height)];
     const stroke = strokes.at(-1);
     const previous = stroke.at(-1);
     if (previous && Math.hypot(previous[0] - point[0], previous[1] - point[1]) < .008) return;
@@ -268,7 +311,7 @@ pad.addEventListener('pointerdown', event => {
     pointerId = event.pointerId;
     pad.setPointerCapture(pointerId);
     strokes.push([]);
-    byId('field-save').disabled = true;
+    setFieldActions(true);
     appendPoint(event);
 });
 pad.addEventListener('pointermove', event => {
@@ -280,7 +323,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         if (type === 'pointerup') appendPoint(event);
         pointerId = undefined;
         if (strokes.at(-1).length < 2) pointCount -= strokes.pop().length;
-        byId('field-save').disabled = !pointCount;
+        setFieldActions(!pointCount);
     });
 }
 window.addEventListener('resize', paintSignature);
@@ -288,15 +331,22 @@ byId('clear').addEventListener('click', () => {
     if (pointerId != null) return;
     strokes.length = 0;
     pointCount = 0;
+    signatureAspect = undefined;
     paintSignature();
-    byId('field-save').disabled = true;
+    setFieldActions(true);
 });
 byId('field-cancel').addEventListener('click', () => editor.close());
+input.addEventListener('input', () => input.setCustomValidity(''));
 byId('field-form').addEventListener('submit', event => {
     event.preventDefault();
     const field = activeField;
     if (!field || byId('field-save').disabled || pointerId != null) return;
-    const value = field.kind === 'signature' ? structuredClone(strokes) : input.value.trim();
+    const value = field.kind === 'signature' ? { aspect: signatureAspect, strokes: structuredClone(strokes) } : input.value.trim();
+    if (!value && field.required) {
+        input.setCustomValidity('請填寫這個欄位。');
+        input.reportValidity();
+        return;
+    }
     if (value) values.set(field.id, value);
     else values.delete(field.id);
     visited.add(field.id);
@@ -305,60 +355,90 @@ byId('field-form').addEventListener('submit', event => {
     consent.checked = false;
     submit.disabled = true;
     updateProgress();
-    editor.close();
+    const next = fields[fields.indexOf(field) + 1];
+    if (event.submitter === byId('field-next') && next) void locateField(next);
+    else editor.close();
 });
 editor.addEventListener('close', () => {
+    if (editor.open) return;
     activeField = undefined;
     input.value = '';
     strokes.length = 0;
 });
-byId('zoom').addEventListener('click', event => {
-    const enlarged = byId('contract-sheet').classList.toggle('enlarged');
-    event.currentTarget.textContent = enlarged ? '還原寬度' : '放大查看';
-    event.currentTarget.setAttribute('aria-pressed', String(enlarged));
-});
+for (const [buttonId, sheetId] of [['zoom', 'contract-sheet'], ['preview-zoom', 'preview-view']]) {
+    byId(buttonId).addEventListener('click', event => {
+        const enlarged = byId(sheetId).classList.toggle('enlarged');
+        event.currentTarget.textContent = enlarged ? '還原寬度' : '放大查看';
+        event.currentTarget.setAttribute('aria-pressed', String(enlarged));
+    });
+}
 byId('next-field').addEventListener('click', () => {
     if (editor.open) return;
     const index = fields.indexOf(lastField) + 1;
     const next = [...fields.slice(index), ...fields.slice(0, index)].find(field => !visited.has(field.id) && !values.has(field.id));
     if (next) void locateField(next);
 });
-byId('start').addEventListener('click', () => {
+byId('start').addEventListener('click', async () => {
+    if (busy) return;
     const missing = fields.find(field => field.required && !values.has(field.id));
     if (missing) {
         void locateField(missing);
         return;
     }
-    byId('review-summary').textContent = 'C576 · 已填寫 ' + fields.filter(field => field.kind !== 'signature' && values.has(field.id)).length + ' 個資料與日期欄位、3 處簽名';
-    byId('submit-status').hidden = true;
-    showStep('sign');
+    busy = true;
+    byId('start').disabled = true;
+    byId('field-progress').textContent = '正在準備簽署後的 PDF 預覽…';
+    try {
+        const response = await requestPilot('preview-form', { hash: contractHash, values: Object.fromEntries(values) });
+        const hash = response.headers.get('X-Pilot-Preview-SHA256');
+        if (!hash) throw new Error('無法驗證 PDF 預覽，請重試。');
+        const pdf = await response.blob();
+        const view = await drawPdf(await pdf.arrayBuffer(), byId('preview-view'), { pageId: 'preview-page' });
+        preview = { hash, pdf, view };
+        byId('submit-status').hidden = true;
+        updateProgress();
+        showStep('sign');
+    } catch (error) {
+        byId('field-progress').textContent = error.message || '暫時無法預覽 PDF，請重試。';
+    } finally {
+        busy = false;
+        byId('start').disabled = false;
+    }
 });
 byId('back').addEventListener('click', () => {
-    if (!busy) showStep('review');
+    if (busy) return;
+    preview?.view.dispose();
+    preview = undefined;
+    consent.checked = false;
+    submit.disabled = true;
+    showStep('review');
 });
 consent.addEventListener('change', () => { submit.disabled = busy || !consent.checked; });
 submit.addEventListener('click', async () => {
-    if (submit.disabled) return;
+    if (submit.disabled || !preview) return;
     const status = byId('submit-status');
     busy = true;
     submit.disabled = true;
     status.hidden = false;
-    status.textContent = '正在產生簽署副本…';
+    status.textContent = '正在確認並儲存剛才預覽的 PDF…';
     try {
-        const response = await requestPilot('sign-form', { hash: contractHash, consent: consent.checked, values: Object.fromEntries(values) });
-        const pdf = await response.blob();
-        signedUrl = URL.createObjectURL(pdf);
-        byId('download').href = signedUrl;
-        byId('open-copy').href = signedUrl;
+        const response = await requestPilot('sign-form', {
+            hash: contractHash, previewHash: preview.hash, consent: consent.checked, values: Object.fromEntries(values)
+        });
+        const { url } = await response.json();
+        byId('download').href = downloadUrl(url, 'C576-test-signed.pdf');
+        byId('open-copy').href = url;
         showStep('done');
         status.hidden = true;
         try {
-            await drawPdf(await pdf.arrayBuffer(), byId('signed-view'), { pageId: 'signed-page' });
+            await drawPdf(await preview.pdf.arrayBuffer(), byId('signed-view'), { pageId: 'signed-page' });
         } catch {
             byId('signed-view').hidden = true;
         }
+        preview.view.dispose();
+        preview = undefined;
         values.clear();
-        byId('contract-sheet').replaceChildren();
+        contract.dispose();
     } catch (error) {
         status.textContent = error.message || '暫時無法產生副本，請稍後重試。';
     } finally {
@@ -368,9 +448,14 @@ submit.addEventListener('click', async () => {
 });
 window.addEventListener('pagehide', event => {
     if (event.persisted) return;
-    if (signedUrl) URL.revokeObjectURL(signedUrl);
     for (const task of pdfTasks) void task.destroy().catch(() => {});
 });
+
+function downloadUrl(url, filename) {
+    const link = new URL(url);
+    link.searchParams.set('download', filename);
+    return link.href;
+}
 
 async function startPilot() {
     const status = byId('access-status');
@@ -389,8 +474,10 @@ async function startPilot() {
         const layoutHeader = response.headers.get('X-Pilot-Layout');
         if (!contractHash || !layoutHeader) throw new Error('暫時無法確認合約版型，請重試。');
         ({ fields, pageSize } = JSON.parse(decodeURIComponent(layoutHeader)));
+        const printUrl = response.headers.get('X-Pilot-Print-URL');
+        byId('print-copy').href = downloadUrl(printUrl, 'C576-test-print.pdf');
         contract = await drawPdf(await response.arrayBuffer(), byId('contract-sheet'), {
-            pageId: 'contract-page', textDestination: byId('contract-text'), editable: true
+            pageId: 'contract-page', editable: true
         });
         byId('access').hidden = true;
         byId('flow').hidden = false;

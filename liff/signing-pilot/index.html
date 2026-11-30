@@ -9,9 +9,9 @@
     <meta name="theme-color" content="#f7f4ef">
     <title>手機簽署測試｜聚空間</title>
     <link rel="icon" href="/assets/logo-icon.png">
-    <link rel="stylesheet" href="./pilot.css?v=inline-fields">
+    <link rel="stylesheet" href="./pilot.css?v=final-pdf-preview">
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
-    <script src="./pilot.js?v=inline-fields" type="module"></script>
+    <script src="./pilot.js?v=final-pdf-preview" type="module"></script>
 </head>
 <body>
     <main class="portal">
@@ -44,24 +44,42 @@
                     <div id="contract-view" class="paper-scroll" tabindex="0" role="region" aria-label="完整測試合約">
                         <div id="contract-sheet" class="sheet"></div>
                     </div>
-                    <div class="paper-navigation">
-                        <label class="pdf-page" id="contract-page-label" hidden>頁碼 <select id="contract-page"></select></label>
-                        <button id="next-field" class="text-button" type="button">下一個欄位 →</button>
-                    </div>
-                    <details>
-                        <summary>閱讀純文字版</summary>
-                        <div id="contract-text" class="contract-text"></div>
-                    </details>
+                    <nav id="contract-page" class="pdf-page" aria-label="合約翻頁" hidden>
+                        <button class="text-button" data-page="previous" type="button">‹ 上一頁</button>
+                        <span data-page="count" role="status"></span>
+                        <button class="text-button" data-page="next" type="button">下一頁 ›</button>
+                    </nav>
                 </div>
-                <p id="field-progress" class="message" role="status"></p>
+                <div class="field-progress">
+                    <p id="field-progress" class="message" role="status"></p>
+                    <button id="next-field" class="text-button" type="button">下一個欄位 →</button>
+                </div>
                 <div class="actions">
                     <button id="start" class="button primary" type="button">確認填寫內容</button>
+                </div>
+                <div class="print-option">
+                    <a id="print-copy" class="text-button">下載成 PDF 檔</a>
+                    <span>可自行列印填寫紙本。</span>
                 </div>
             </section>
 
             <section id="sign" class="panel" aria-labelledby="sign-title" hidden>
                 <h1 id="sign-title" tabindex="-1">確認測試合約</h1>
-                <p id="review-summary" class="caption"></p>
+                <p class="caption">確認下方 PDF 中的資料、簽名和日期。</p>
+                <div class="paper">
+                    <div class="paper-tools">
+                        <span>簽署完成預覽</span>
+                        <button id="preview-zoom" class="text-button" type="button" aria-pressed="false">放大查看</button>
+                    </div>
+                    <div class="paper-scroll" tabindex="0" role="region" aria-label="填寫及簽名完成的合約預覽">
+                        <div id="preview-view" class="sheet"></div>
+                    </div>
+                    <nav id="preview-page" class="pdf-page" aria-label="確認版合約翻頁" hidden>
+                        <button class="text-button" data-page="previous" type="button">‹ 上一頁</button>
+                        <span data-page="count" role="status"></span>
+                        <button class="text-button" data-page="next" type="button">下一頁 ›</button>
+                    </nav>
+                </div>
                 <label class="consent">
                     <input id="consent" type="checkbox">
                     <span>我已閱讀這份測試合約，並同意使用電子方式簽署。</span>
@@ -78,9 +96,13 @@
                 <h1 id="done-title" tabindex="-1">測試簽署完成</h1>
                 <p>填寫內容和簽名已放入合約原頁，可查看或下載測試副本。</p>
                 <div id="signed-view" class="paper-scroll signed-view" tabindex="0" role="region" aria-label="已簽測試合約"></div>
-                <label class="pdf-page" id="signed-page-label" hidden>頁碼 <select id="signed-page"></select></label>
+                <nav id="signed-page" class="pdf-page" aria-label="簽署副本翻頁" hidden>
+                    <button class="text-button" data-page="previous" type="button">‹ 上一頁</button>
+                    <span data-page="count" role="status"></span>
+                    <button class="text-button" data-page="next" type="button">下一頁 ›</button>
+                </nav>
                 <div class="actions">
-                    <a id="download" class="button primary" download="C576-test-signed.pdf">下載 PDF 副本</a>
+                    <a id="download" class="button primary">下載 PDF 副本</a>
                     <a id="open-copy" class="text-button" target="_blank" rel="noopener">開啟 PDF</a>
                 </div>
             </section>
@@ -103,7 +125,8 @@
             </div>
             <div class="dialog-actions">
                 <button id="field-cancel" class="text-button" type="button">取消</button>
-                <button id="field-save" class="button primary" type="submit">填入合約</button>
+                <button id="field-save" class="button secondary" type="submit">填入合約</button>
+                <button id="field-next" class="button primary" type="submit">填入並到下一格</button>
             </div>
         </form>
     </dialog>
