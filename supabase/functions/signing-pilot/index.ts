@@ -22,7 +22,7 @@ type Field = { id: string; label: string; page: number; kind: Kind; box: Box; re
 
 // Top-left PDF coordinates in points. The layout is valid for the pinned, shared co-living template.
 const FIELDS: Field[] = [
-    { id: 'leaseSignature', label: '住宅轉租契約・乙方簽章', page: 1, kind: 'signature', box: [293, 97, 129, 23], required: true },
+    { id: 'leaseSignature', label: '住宅轉租契約・乙方簽章', page: 1, kind: 'signature', box: [290, 96.8, 139, 43], required: true },
     { id: 'identity', label: '身分證／護照號碼', page: 1, kind: 'text', box: [396, 190, 155, 18], required: true, max: 30 },
     { id: 'registeredAddress', label: '戶籍地址', page: 1, kind: 'address', box: [361, 211, 200, 19], required: true, max: 70 },
     { id: 'mailingAddress', label: '通訊地址', page: 1, kind: 'address', box: [361, 232, 200, 19], required: true, max: 70 },
@@ -32,9 +32,9 @@ const FIELDS: Field[] = [
     { id: 'emergencyRelationship', label: '緊急聯絡人關係', page: 1, kind: 'text', box: [458, 314, 97, 16], required: true, max: 25 },
     { id: 'emergencyPhone', label: '緊急聯絡人電話', page: 1, kind: 'tel', box: [343, 332, 209, 16], required: true, max: 36 },
     { id: 'emergencyEmail', label: '緊急聯絡人 Email', page: 1, kind: 'email', box: [347, 350, 213, 16], max: 100 },
-    { id: 'rulesSignature', label: '共居生活公約・乙方簽章', page: 4, kind: 'signature', box: [269.3, 425, 105.6, 30], required: true },
+    { id: 'rulesSignature', label: '共居生活公約・乙方簽章', page: 4, kind: 'signature', box: [267, 425.5, 111, 54], required: true },
     { id: 'rulesDate', label: '共居生活公約・簽署日期', page: 4, kind: 'date', box: [414, 437, 100, 19], required: true, dateParts: [[414, 440.2], [450.7, 477], [487.5, 513.7]] },
-    { id: 'privacySignature', label: '個人資料蒐集告知・乙方簽章', page: 4, kind: 'signature', box: [269.3, 662, 105.6, 31.6], required: true },
+    { id: 'privacySignature', label: '個人資料蒐集告知・乙方簽章', page: 4, kind: 'signature', box: [267, 661, 111, 54], required: true },
     { id: 'privacyDate', label: '個人資料蒐集告知・簽署日期', page: 4, kind: 'date', box: [414, 675.6, 100, 19], required: true, dateParts: [[414, 440.2], [450.7, 477], [487.5, 513.7]] },
 ];
 const LAYOUT_HEADER = encodeURIComponent(JSON.stringify({ pageSize: PAGE_SIZE, fields: FIELDS }));
@@ -224,6 +224,16 @@ async function contractCopy(sample: ArrayBuffer) {
         }
         copy.addPage(page);
     }
+    for (const field of FIELDS) {
+        if (field.kind !== 'signature') continue;
+        const page = copy.getPage(field.page - 1);
+        const [left, top, width, height] = field.box;
+        // The larger box covers the old blank line and extends into the adjacent whitespace.
+        page.drawRectangle({
+            x: left, y: page.getHeight() - top - height, width, height,
+            color: rgb(1, 1, 1), borderColor: rgb(0.604, 0.706, 0.753), borderWidth: 0.65,
+        });
+    }
     copy.setTitle('C576 手機合約測試');
     const created = source.getCreationDate() ?? new Date('2026-11-30T00:00:00Z');
     copy.setCreationDate(created);
@@ -250,7 +260,7 @@ function drawSignature(page: PDFPage, box: Box, { aspect, strokes }: Signature) 
     });
     for (const stroke of strokes) {
         for (let i = 1; i < stroke.length; i++) {
-            page.drawLine({ start: at(stroke[i - 1]), end: at(stroke[i]), color: INK, thickness: 1.05, lineCap: LineCapStyle.Round });
+            page.drawLine({ start: at(stroke[i - 1]), end: at(stroke[i]), color: INK, thickness: 1.3, lineCap: LineCapStyle.Round });
         }
     }
 }

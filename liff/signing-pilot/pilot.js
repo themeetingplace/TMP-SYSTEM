@@ -234,6 +234,8 @@ function openEditor(field) {
     setFieldActions(signature && !pointCount);
     if (!editor.open) editor.showModal();
     if (signature) {
+        const [, , width, height] = field.box;
+        pad.style.aspectRatio = (width - 4) + ' / ' + (height - 3);
         byId('field-cancel').focus({ preventScroll: true });
         paintSignature();
     } else input.focus();
