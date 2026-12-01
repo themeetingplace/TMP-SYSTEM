@@ -1763,7 +1763,7 @@ export function renderReports() {
 }
 
 export function initReportsActions(scope) {
-    initRangePicker(scope, () => refreshView());
+    const disposeRangePicker = initRangePicker(scope, () => refreshView());
     initReportsCharts(scope);
 
     // Tab 切換 (上層: 總覽 / 各館 / 交叉)
@@ -1832,7 +1832,10 @@ export function initReportsActions(scope) {
     scope.querySelectorAll('[data-action="export-yearly-pdf"]').forEach(btn => {
         btn.addEventListener('click', () => exportYearlyAsPdf());
     });
-    return destroyAllCharts;
+    return () => {
+        disposeRangePicker?.();
+        destroyAllCharts();
+    };
 }
 
 // 年度總表匯出 — 原地 window.print()，靠 @media print 隱藏其他 UI
