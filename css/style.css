@@ -1994,14 +1994,18 @@ body[data-role="helper"] .occ-decision-btns { display: none !important; }
 /* === 共居 / 代管 mode 切換器 (sidebar 頂端) === */
 .mode-switcher {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.3rem;
-    margin: 0.5rem 0.75rem 0.75rem;
+    margin: 0.5rem clamp(0.4rem, 5%, 0.75rem) 0.75rem;
     padding: 3px;
     background: rgba(0, 0, 0, 0.05);
     border-radius: var(--radius-md);
+    container: mode-switcher / inline-size;
 }
 .mode-switch-btn {
     flex: 1;
+    min-width: 0;
+    min-height: 36px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2013,6 +2017,7 @@ body[data-role="helper"] .occ-decision-btns { display: none !important; }
     font-family: inherit;
     font-size: 0.82rem;
     font-weight: 500;
+    white-space: nowrap;
     color: var(--text-muted);
     cursor: pointer;
     transition: all var(--transition-fast);
@@ -2032,37 +2037,24 @@ body[data-app-mode="managed"] .topbar-title h1::before {
     content: '🏠 ';
 }
 
-/* sidebar 收合時 mode 切換器: 改縱列、只剩 icon、label 強制隱藏避免直書 */
-.sidebar.is-collapsed .mode-switcher {
-    flex-direction: column;
-    padding: 3px;
-    margin: 0.5rem 0.4rem 0.75rem;
-    gap: 3px;
-    /* 容器加固定寬度撐住兩顆 button, 避免 active 跟 inactive 寬度不一 */
-    align-items: stretch;
-}
-.sidebar.is-collapsed .mode-switch-btn {
-    padding: 0.45rem 0.25rem;
-    min-height: 36px;
-    width: 100%;
-    box-sizing: border-box;
-}
-/* inactive 也加微弱底色, 跟 active 視覺等重不會「飄出去」 */
-.sidebar.is-collapsed .mode-switch-btn:not(.active) {
-    background: rgba(0, 0, 0, 0.02);
-}
-/* active 拿掉 pop-out box-shadow (收合狀態下沒空間 pop), 改用實心 surface 對比 inactive */
-.sidebar.is-collapsed .mode-switch-btn.active {
-    box-shadow: inset 0 0 0 1px var(--color-primary);
-}
-.sidebar.is-collapsed .mode-switch-btn span,
-.sidebar.is-collapsed .mode-switch-btn > span,
-.sidebar.is-collapsed .mode-switcher span {
-    display: none !important;
-}
-.sidebar.is-collapsed .mode-switch-btn i {
-    font-size: 1.15rem;
-    margin: 0;
+/* 手動收合與窄螢幕共用實際寬度；手機抽屜展開時恢復文字。 */
+@container mode-switcher (max-width: 140px) {
+    .mode-switch-btn {
+        flex-basis: 100%;
+        padding-inline: 0.25rem;
+    }
+    .mode-switch-btn:not(.active) {
+        background: rgba(0, 0, 0, 0.02);
+    }
+    .mode-switch-btn.active {
+        box-shadow: inset 0 0 0 1px var(--color-primary);
+    }
+    .mode-switch-btn > span {
+        display: none;
+    }
+    .mode-switch-btn i {
+        font-size: 1.15rem;
+    }
 }
 
 /* 代管 sidebar empty hint + add button */

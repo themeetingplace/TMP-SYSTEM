@@ -1,19 +1,18 @@
 ﻿// 財務分析 PDF 匯出 — 用區間 (不是單月)，含 4 KPI + 各館 P&L 對比 + 支出 Pareto + 分類交叉表
-import { mockData, isRecordedInvoice, getSortedBuildings, invoiceActualAmount as actualAmount } from '../data.js';
+import { mockData, isRecordedInvoice, isPreCutoff, getSortedBuildings, invoiceActualAmount as actualAmount } from '../data.js';
+import { currentModeBuildingIdSet, filterInvoicesByMode } from '../utils/modeFilter.js';
+import { asReportInvoice, isBonusType } from '../utils/reportAccounting.js';
+import { invoiceInRange } from './report-state.js';
 
 function esc(s) { return String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 function fmtMoney(n) { return (n || 0).toLocaleString(); }
 const pct = v => `${(v * 100).toFixed(1)}%`;
 const fmtDate = iso => iso ? iso.replace(/-/g, '/') : '';
 
-function invoiceInRange(inv, range) {
-    const date = inv.paidDate || inv.dueDate;
-    if (!date) return false;
-    return date >= range.start && date <= range.end;
-}
-
 function recordedInRange(range) {
-    return mockData.invoices.filter(i => isRecordedInvoice(i) && invoiceInRange(i, range));
+    return filterInvoicesByMode(mockData.invoices)
+        .filter(i => !isPreCutoff(i) && isRecordedInvoice(i) && invoiceInRange(i, range))
+        .map(asReportInvoice);
 }
 
 // 房東租金 fuzzy match (跟畫面一致)
@@ -58,20 +57,24 @@ function buildAnalysisReportHtml(range, buildingId = null) {
     const today = new Date().toISOString().slice(0, 10);
     const periodLabel = `${fmtDate(range.start)} ~ ${fmtDate(range.end)}`;
     const allInRange = recordedInRange(range);
-    const activeBuildings = getSortedBuildings({ activeOnly: true });
+    const buildingIds = currentModeBuildingIdSet();
+    const activeBuildings = getSortedBuildings({ activeOnly: true }).filter(b => buildingIds.has(b.id));
 
     // 單館模式 → 只算這館的 invoice
     const targetBuilding = buildingId ? activeBuildings.find(b => b.id === buildingId) : null;
     const rangeInvoices = buildingId ? allInRange.filter(i => i.buildingId === buildingId) : allInRange;
-    const summary = computeAgg(rangeInvoices);
-    const pareto = computeExpensePareto(rangeInvoices);
+    const operating = rangeInvoices.filter(i => !isBonusType(i.type));
+    const bonusInvoices = rangeInvoices.filter(i => i.direction === 'out' && isBonusType(i.type));
+    const bonusTotal = bonusInvoices.reduce((sum, i) => sum + actualAmount(i), 0);
+    const summary = computeAgg(operating);
+    const pareto = computeExpensePareto(operating);
 
     const reportTitle = targetBuilding ? `${targetBuilding.name} 財務分析報表` : '財務分析報表 · 全館合計';
 
     // 各館 P&L (僅全館模式顯示)
     const perBuilding = activeBuildings.map(b => ({
         building: b,
-        ...computeAgg(allInRange.filter(inv => inv.buildingId === b.id))
+        ...computeAgg(allInRange.filter(inv => inv.buildingId === b.id && !isBonusType(inv.type)))
     }));
 
     const buildingTableRows = perBuilding.map(r => `
@@ -102,26 +105,28 @@ function buildAnalysisReportHtml(range, buildingId = null) {
         `).join('');
 
     // 分類交叉表 — 單館模式時 matrixCols 只有那一館 (其實就退化成單欄表)
-    const incomeTypes = [...new Set(rangeInvoices.filter(i => i.direction === 'in').map(i => i.type))];
-    const expenseTypes = [...new Set(rangeInvoices.filter(i => i.direction === 'out').map(i => i.type))];
+    const incomeTypes = [...new Set(operating.filter(i => i.direction === 'in').map(i => i.type))];
+    const expenseTypes = [...new Set(operating.filter(i => i.direction === 'out').map(i => i.type))];
     const matrixCols = targetBuilding ? [targetBuilding] : activeBuildings;
     const cellSum = (direction, type, buildingId) =>
-        rangeInvoices.filter(i => i.direction === direction && i.type === type && i.buildingId === buildingId)
+        operating.filter(i => i.direction === direction && i.type === type && i.buildingId === buildingId)
             .reduce((s, i) => s + actualAmount(i), 0);
     const rowTotal = (direction, type) =>
-        rangeInvoices.filter(i => i.direction === direction && i.type === type).reduce((s, i) => s + actualAmount(i), 0);
+        operating.filter(i => i.direction === direction && i.type === type).reduce((s, i) => s + actualAmount(i), 0);
     const colSum = (direction, buildingId) =>
-        rangeInvoices.filter(i => i.direction === direction && i.buildingId === buildingId).reduce((s, i) => s + actualAmount(i), 0);
+        operating.filter(i => i.direction === direction && i.buildingId === buildingId).reduce((s, i) => s + actualAmount(i), 0);
     const totalSum = (direction) =>
-        rangeInvoices.filter(i => i.direction === direction).reduce((s, i) => s + actualAmount(i), 0);
+        operating.filter(i => i.direction === direction).reduce((s, i) => s + actualAmount(i), 0);
+    const bonusByBuilding = buildingId => bonusInvoices.filter(i => i.buildingId === buildingId)
+        .reduce((sum, i) => sum + actualAmount(i), 0);
 
     const renderMatrixRow = (direction, type, color) => {
         const cells = matrixCols.map(b => {
             const v = cellSum(direction, type, b.id);
-            return `<td class="right" style="color: ${v > 0 ? color : '#d6dae1'};">${v > 0 ? '$' + fmtMoney(v) : '—'}</td>`;
+            return `<td class="right" style="color: ${v !== 0 ? color : '#d6dae1'};">${v !== 0 ? '$' + fmtMoney(v) : '—'}</td>`;
         }).join('');
         const total = rowTotal(direction, type);
-        return `<tr><td>${esc(type)}</td>${cells}<td class="right total-cell" style="color: ${color};">${total > 0 ? '$' + fmtMoney(total) : '—'}</td></tr>`;
+        return `<tr><td>${esc(type)}</td>${cells}<td class="right total-cell" style="color: ${color};">${total !== 0 ? '$' + fmtMoney(total) : '—'}</td></tr>`;
     };
 
     const matrixHtml = rangeInvoices.length === 0
@@ -140,11 +145,11 @@ function buildAnalysisReportHtml(range, buildingId = null) {
                     ${incomeTypes.map(t => renderMatrixRow('in', t, '#22946e')).join('')}
                     <tr class="subtotal income">
                         <td>收入合計</td>
-                        ${matrixCols.map(b => `<td class="right" style="color: #22946e; font-weight: 700;">${colSum('in', b.id) > 0 ? '$' + fmtMoney(colSum('in', b.id)) : '—'}</td>`).join('')}
+                        ${matrixCols.map(b => `<td class="right" style="color: #22946e; font-weight: 700;">${colSum('in', b.id) !== 0 ? '$' + fmtMoney(colSum('in', b.id)) : '—'}</td>`).join('')}
                         <td class="right total-cell" style="color: #22946e; font-weight: 700;">$${fmtMoney(totalSum('in'))}</td>
                     </tr>
                 ` : ''}
-                ${expenseTypes.length > 0 ? `
+                ${expenseTypes.length > 0 || bonusInvoices.length > 0 ? `
                     <tr class="section-row expense"><td colspan="${matrixCols.length + 2}">↑ 支出</td></tr>
                     ${expenseTypes.map(t => renderMatrixRow('out', t, '#b13535')).join('')}
                     <tr class="subtotal expense">
@@ -152,9 +157,21 @@ function buildAnalysisReportHtml(range, buildingId = null) {
                         ${matrixCols.map(b => `<td class="right" style="color: #b13535; font-weight: 700;">${colSum('out', b.id) > 0 ? '$' + fmtMoney(colSum('out', b.id)) : '—'}</td>`).join('')}
                         <td class="right total-cell" style="color: #b13535; font-weight: 700;">$${fmtMoney(totalSum('out'))}</td>
                     </tr>
+                    ${bonusInvoices.length > 0 ? `
+                        <tr>
+                            <td>紅利發放</td>
+                            ${matrixCols.map(b => `<td class="right">$${fmtMoney(bonusByBuilding(b.id))}</td>`).join('')}
+                            <td class="right total-cell">$${fmtMoney(bonusTotal)}</td>
+                        </tr>
+                        <tr class="subtotal expense">
+                            <td>含紅利總計</td>
+                            ${matrixCols.map(b => `<td class="right">$${fmtMoney(colSum('out', b.id) + bonusByBuilding(b.id))}</td>`).join('')}
+                            <td class="right total-cell">$${fmtMoney(summary.outAll + bonusTotal)}</td>
+                        </tr>
+                    ` : ''}
                 ` : ''}
                 <tr class="net-row">
-                    <td><strong>淨收益</strong></td>
+                    <td><strong>營運結餘</strong></td>
                     ${matrixCols.map(b => {
                         const net = colSum('in', b.id) - colSum('out', b.id);
                         return `<td class="right"><strong style="color: ${net >= 0 ? '#22946e' : '#b13535'};">${net < 0 ? '-' : ''}$${fmtMoney(Math.abs(net))}</strong></td>`;

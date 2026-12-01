@@ -4,6 +4,7 @@
 // CJK 字體用系統字 (Noto Sans TC / 微軟正黑)；A4 portrait
 
 import { mockData, activeContractFor, isRecordedInvoice, invoiceMonth, formatMonthLabel, invoiceActualAmount } from '../data.js';
+import { asReportInvoice } from '../utils/reportAccounting.js';
 
 function esc(s) { return String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 function fmtMoney(n) { return (n || 0).toLocaleString(); }
@@ -31,25 +32,20 @@ function gatherReportData(building, ym) {
     const vacant = totalBeds - rented;
     const occRate = totalBeds ? rented / totalBeds : 0;
 
-    // 收入：該館該月實際入帳
-    const incomeInvoices = mockData.invoices.filter(inv =>
+    const monthInvoices = mockData.invoices.filter(inv =>
         inv.buildingId === building.id &&
-        inv.direction === 'in' &&
         isRecordedInvoice(inv) &&
         invoiceMonth(inv) === ym
-    );
+    ).map(asReportInvoice);
+    // 收入：該館該月實際入帳，房租退款列為負收入。
+    const incomeInvoices = monthInvoices.filter(inv => inv.direction === 'in');
     const actualIncome = incomeInvoices.reduce((s, i) => s + invoiceActualAmount(i), 0);
     const potentialIncome = tenantRows
         .filter(r => r.tenant)
         .reduce((s, r) => s + (r.tenant.amount || 0), 0);
 
     // 支出 (按類型分)
-    const expenseInvoices = mockData.invoices.filter(inv =>
-        inv.buildingId === building.id &&
-        inv.direction === 'out' &&
-        isRecordedInvoice(inv) &&
-        invoiceMonth(inv) === ym
-    );
+    const expenseInvoices = monthInvoices.filter(inv => inv.direction === 'out');
     const byType = {};
     expenseInvoices.forEach(inv => {
         byType[inv.type] = (byType[inv.type] || 0) + invoiceActualAmount(inv);

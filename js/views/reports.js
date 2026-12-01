@@ -24,6 +24,7 @@ import { getMode } from '../utils/appMode.js';
 import { GROUP_CUM_BASELINES } from '../constants.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
 import { emptyState } from '../utils/emptyState.js';
+import { asReportInvoice, isBonusType } from '../utils/reportAccounting.js';
 
 // 模組層快取 — 每次 renderReports 開頭 reset，內部 helper 都讀這個避免 14 處 mockData 散落各處
 let _modeData = null;
@@ -45,13 +46,17 @@ function occupancyReportData() {
 
 // ───────────────────── 共用 helpers ─────────────────────
 const pct = v => `${(v * 100).toFixed(1)}%`;
+const signedReportMoney = value => moneyAmount(value, { sign: value < 0 ? '-' : null });
 
 function recordedInRange(range = reportState.viewRange) {
-    // 起算自 FINANCE_CUTOFF_DATE, pre-cutoff invoices 不算進報表統計 (保留在 DB 但隱藏)
-    // 紅利 (紅利發放 等) 一律不列入報表任何統計 (2026-08-12 用戶要求) — 帳務/收支頁照舊顯示
     return _md().invoices.filter(i =>
-        !isPreCutoff(i) && isRecordedInvoice(i) && invoiceInRange(i, range) && !/紅利/.test(i.type || '')
-    );
+        !isPreCutoff(i) && isRecordedInvoice(i) && invoiceInRange(i, range)
+    ).map(asReportInvoice);
+}
+
+// 支出分項單列紅利，營運損益與趨勢沿用不含紅利的口徑。
+function operatingInvoices(invoices) {
+    return invoices.filter(invoice => !isBonusType(invoice.type));
 }
 
 function rangeDayCount(range = reportState.viewRange) {
@@ -93,7 +98,7 @@ function computeMonthlyTrend(range, buildingId = null) {
         const lastDay = new Date(yyyy, d.getMonth() + 1, 0).getDate();
         const monthEnd = `${monthKey}-${String(lastDay).padStart(2, '0')}`;
         const monthRange = { start: monthStart, end: monthEnd, preset: 'custom' };
-        let monthInvoices = recordedInRange(monthRange);
+        let monthInvoices = operatingInvoices(recordedInRange(monthRange));
         if (buildingId) monthInvoices = monthInvoices.filter(i => i.buildingId === buildingId);
         const income = monthInvoices.filter(i => i.direction === 'in').reduce((s, i) => s + actualAmount(i), 0);
         const expense = monthInvoices.filter(i => i.direction === 'out').reduce((s, i) => s + actualAmount(i), 0);
@@ -937,8 +942,8 @@ function renderFinancialKpiTiles(agg) {
         <div class="stat-tile-grid">
             <div class="stat-tile">
                 <div class="stat-tile-label"><i class="ph ph-trend-up"></i> NOI 淨營運收入</div>
-                <div class="stat-tile-value" style="color: ${agg.noi >= 0 ? 'var(--text-main)' : 'var(--color-danger)'};">${moneyAmount(agg.noi)}</div>
-                <div class="stat-tile-sub">收 ${moneyAmount(agg.inAll)} − 付 ${moneyAmount(agg.outAll)}</div>
+                <div class="stat-tile-value" style="color: ${agg.noi >= 0 ? 'var(--text-main)' : 'var(--color-danger)'};">${signedReportMoney(agg.noi)}</div>
+                <div class="stat-tile-sub">收 ${signedReportMoney(agg.inAll)} − 付 ${moneyAmount(agg.outAll)}</div>
             </div>
             <div class="stat-tile">
                 <div class="stat-tile-label"><i class="ph ph-chart-pie-slice"></i> 毛利率</div>
@@ -1000,13 +1005,14 @@ function renderSingleBuildingAnalysis(buildingId) {
         return renderAnalysisAllBuildings();
     }
     const invoices = recordedInRange(range).filter(i => i.buildingId === buildingId);
-    const agg = computeAggForInvoices(invoices);
-    const expenseBreakdown = computeExpenseBreakdown(invoices);
+    const operating = operatingInvoices(invoices);
+    const agg = computeAggForInvoices(operating);
+    const expenseBreakdown = computeExpenseBreakdown(operating);
     const months = computeMonthlyTrend(range, buildingId);
     const monthCount = months.length;
 
     const buckets = bucketExpensesOf(invoices);
-    const income = bucketIncomeOf(invoices);
+    const income = bucketIncomeOf(operating);
 
     return `
         <div class="bldg-hero">
@@ -1040,7 +1046,7 @@ function renderSingleBuildingAnalysis(buildingId) {
                     return `
                         <div class="expense-bucket-tile ${v === 0 ? 'is-empty' : ''}">
                             <div class="expense-bucket-label">${b.label}</div>
-                            <div class="expense-bucket-value">${v === 0 ? '—' : moneyAmount(v)}</div>
+                            <div class="expense-bucket-value">${v === 0 ? '—' : signedReportMoney(v)}</div>
                         </div>
                     `;
                 }).join('')}
@@ -1048,7 +1054,7 @@ function renderSingleBuildingAnalysis(buildingId) {
             <div class="expense-subtotal-list">
                 <div class="expense-subtotal-row is-total">
                     <span class="label">收入合計</span>
-                    <span class="value">${moneyAmount(incomeSubtotal(income))}</span>
+                    <span class="value">${signedReportMoney(incomeSubtotal(income))}</span>
                 </div>
             </div>
         </div>
@@ -1099,8 +1105,6 @@ const EXPENSE_BUCKETS = [
     { key: 'salary',   label: '薪水',    matchTypes: ['薪水'] },
     { key: 'other',    label: '其他',    matchTypes: ['其他支出', '其他', '清潔用品'] }
 ];
-const BONUS_MATCH = ['紅利發放'];
-
 function bucketExpensesOf(invoices) {
     const buckets = {};
     EXPENSE_BUCKETS.forEach(b => buckets[b.key] = 0);
@@ -1110,7 +1114,7 @@ function bucketExpensesOf(invoices) {
         const amt = actualAmount(inv);
         const bucket = EXPENSE_BUCKETS.find(b => b.matchTypes.includes(t));
         if (bucket) buckets[bucket.key] += amt;
-        else if (BONUS_MATCH.includes(t)) buckets.bonus += amt;
+        else if (isBonusType(t)) buckets.bonus += amt;
         else buckets.other += amt;  // 未匹配 type 歸到「其他」
     });
     return buckets;
@@ -1231,7 +1235,7 @@ function invoicesForUnit(unit, invoices) {
 // 金額 cell — 0 顯示空白，跟 excel 一致
 function moneyCell(v, opts = {}) {
     const v0 = Number(v) || 0;
-    const txt = v0 === 0 ? '' : moneyAmount(v0);
+    const txt = v0 === 0 ? '' : signedReportMoney(v0);
     const w = opts.bold ? 'font-weight: 700;' : '';
     const c = opts.color ? `color: ${opts.color};` : '';
     return `<td style="text-align: right; font-variant-numeric: tabular-nums; ${w}${c}">${txt}</td>`;
@@ -1240,8 +1244,9 @@ function moneyCell(v, opts = {}) {
 function renderAnalysisAllBuildings() {
     const range = reportState.viewRange;
     const rangeInvoices = recordedInRange(range);
-    const summary = computeAggForInvoices(rangeInvoices);
-    const expenseBreakdown = computeExpenseBreakdown(rangeInvoices);
+    const operating = operatingInvoices(rangeInvoices);
+    const summary = computeAggForInvoices(operating);
+    const expenseBreakdown = computeExpenseBreakdown(operating);
     const months = computeMonthlyTrend(range);
     const monthCount = months.length;
     // 統計單位固定為館別 (2026-06-17 拿掉群組 toggle，照用戶要求)
@@ -1252,7 +1257,7 @@ function renderAnalysisAllBuildings() {
     const units = getReportUnits();
     const perUnit = units.map(u => {
         const inv = invoicesForUnit(u, rangeInvoices);
-        return { unit: u, agg: computeAggForInvoices(inv), buckets: bucketExpensesOf(inv) };
+        return { unit: u, agg: computeAggForInvoices(invoicesForUnit(u, operating)), buckets: bucketExpensesOf(inv) };
     });
     const totalBuckets = bucketExpensesOf(rangeInvoices);
 
@@ -1373,7 +1378,7 @@ function computeYearlyData(year) {
 
     const invs = md.invoices.filter(i =>
         !isPreCutoff(i) && isRecordedInvoice(i) && (i.paidDate || i.dueDate || '').startsWith(yearStr)
-    );
+    ).map(asReportInvoice);
 
     function monthly(filterFn) {
         const arr = new Array(12).fill(0);
@@ -1389,12 +1394,12 @@ function computeYearlyData(year) {
 
     // 所有支出類型 (排除紅利，紅利當獨立列)
     const allOutTypes = [...new Set(invs.filter(i => i.direction === 'out').map(i => i.type))].filter(Boolean);
-    const expenseTypes = allOutTypes.filter(t => t !== BONUS_TYPE);
+    const expenseTypes = allOutTypes.filter(t => !isBonusType(t));
 
     const monIncomeTotal  = monthly(i => i.direction === 'in');
     const monExpenseAll   = monthly(i => i.direction === 'out');                  // 含紅利
-    const monExpenseNoBonus = monthly(i => i.direction === 'out' && i.type !== BONUS_TYPE);
-    const monBonus        = monthly(i => i.direction === 'out' && i.type === BONUS_TYPE);
+    const monExpenseNoBonus = monthly(i => i.direction === 'out' && !isBonusType(i.type));
+    const monBonus        = monthly(i => i.direction === 'out' && isBonusType(i.type));
     const monNet          = monIncomeTotal.map((v, i) => v - monExpenseAll[i]);
 
     const rows = [];
@@ -1439,7 +1444,7 @@ function computeYearlyData(year) {
         rows.push({
             section: '各館成本支出', kind: 'expense',
             label: bShort(b.name),
-            monthlyValues: monthlyBuilding(b.id, i => i.direction === 'out' && i.type !== BONUS_TYPE)
+            monthlyValues: monthlyBuilding(b.id, i => i.direction === 'out' && !isBonusType(i.type))
         });
     });
     rows.push({ section: '各館成本支出', kind: 'expense-total', label: '小計', monthlyValues: monExpenseNoBonus, isSubtotal: true });
@@ -1447,7 +1452,7 @@ function computeYearlyData(year) {
     // === Section E: 各館結餘 (per building net) ===
     buildings.forEach(b => {
         const inc = monthlyBuilding(b.id, i => i.direction === 'in');
-        const exp = monthlyBuilding(b.id, i => i.direction === 'out' && i.type !== BONUS_TYPE);
+        const exp = monthlyBuilding(b.id, i => i.direction === 'out' && !isBonusType(i.type));
         rows.push({
             section: '各館結餘', kind: 'net',
             label: bShort(b.name),
@@ -1459,7 +1464,7 @@ function computeYearlyData(year) {
     // === Section F: 各館利率 (% = 結餘 / 收入) ===
     buildings.forEach(b => {
         const inc = monthlyBuilding(b.id, i => i.direction === 'in');
-        const exp = monthlyBuilding(b.id, i => i.direction === 'out' && i.type !== BONUS_TYPE);
+        const exp = monthlyBuilding(b.id, i => i.direction === 'out' && !isBonusType(i.type));
         const rate = inc.map((v, idx) => v > 0 ? (v - exp[idx]) / v : 0);
         rows.push({
             section: '各館利率', kind: 'rate',

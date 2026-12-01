@@ -20,7 +20,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/zh-tw.js"></script>
-    <link rel="stylesheet" href="css/style.css?v=1.22.0-search-reports">
+    <link rel="stylesheet" href="css/style.css?v=1.22.0-sidebar-modes">
 </head>
 <body>
     <div class="app-container">
@@ -38,12 +38,12 @@
                 </button>
             </div>
             <div class="mode-switcher" role="tablist" aria-label="模式切換">
-                <button type="button" class="mode-switch-btn active" data-mode="cohousing" role="tab" aria-selected="true">
-                    <i class="ph ph-users-three"></i>
+                <button type="button" class="mode-switch-btn active" data-mode="cohousing" role="tab" aria-selected="true" aria-label="共居" title="共居">
+                    <i class="ph ph-users-three" aria-hidden="true"></i>
                     <span>共居</span>
                 </button>
-                <button type="button" class="mode-switch-btn" data-mode="managed" role="tab" aria-selected="false">
-                    <i class="ph ph-buildings"></i>
+                <button type="button" class="mode-switch-btn" data-mode="managed" role="tab" aria-selected="false" aria-label="代管" title="代管">
+                    <i class="ph ph-buildings" aria-hidden="true"></i>
                     <span>代管</span>
                 </button>
             </div>
