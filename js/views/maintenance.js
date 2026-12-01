@@ -1,4 +1,4 @@
-﻿import { mockData, store } from '../data.js';
+﻿import { getSortedBuildings, mockData, store } from '../data.js';
 import { openFormModal, openConfirm, openDetailModal, showToast, showUndoToast, refreshView } from '../utils/ui.js';
 import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
 import { filterMaintenancesByMode, filterPropertiesByMode } from '../utils/modeFilter.js';
@@ -156,9 +156,8 @@ function showMaintenanceForm(item = null) {
     // 館別 + 物件 cascade (對齊 contracts.js / checkin / unsettled)
     const targetMode = getMode() === 'managed' ? 'managed' : 'cohousing';
     const modeBuildingIds = new Set(mockData.buildings.filter(b => (b.mode || 'cohousing') === targetMode).map(b => b.id));
-    const buildingOptions = mockData.buildings
+    const buildingOptions = getSortedBuildings({ compareWithinStatus: (a, b) => (a.order || 0) - (b.order || 0) })
         .filter(b => (b.mode || 'cohousing') === targetMode)
-        .sort((a, b) => (a.order || 0) - (b.order || 0))
         .map(b => ({ value: b.id, label: b.name }));
     // 初始 buildingId: 編輯時優先讀 item.buildingId, 沒有則從 propertyName 反查床位, 再退而用館名反查
     const currentProperty = item?.propertyName ? mockData.properties.find(p => p.name === item.propertyName) : null;

@@ -49,7 +49,7 @@ export function renderSettings() {
 // === Tab: 房屋管理 (依當前 mode 篩 - 共居只顯 B 系列、代管只顯 M 系列) ===
 function renderBuildingsTab() {
     const targetMode = getMode() === 'managed' ? 'managed' : 'cohousing';
-    const buildings = getSortedBuildings() // 含已停用，但按 id 排好
+    const buildings = getSortedBuildings()
         .filter(b => (b.mode || 'cohousing') === targetMode);
     const { properties } = mockData;
     const totalBeds = (bid) => properties.filter(p => p.buildingId === bid).length;

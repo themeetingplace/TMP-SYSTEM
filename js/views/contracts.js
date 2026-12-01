@@ -936,9 +936,8 @@ function showContractForm(contract, opts = {}) {
     const targetMode = getMode() === 'managed' ? 'managed' : 'cohousing';
     const modeBuildingIds = new Set(mockData.buildings.filter(b => (b.mode || 'cohousing') === targetMode).map(b => b.id));
     // 館別 options (對齊 finance.js 樣式)
-    const buildingOptions = mockData.buildings
+    const buildingOptions = getSortedBuildings({ compareWithinStatus: (a, b) => (a.order || 0) - (b.order || 0) })
         .filter(b => (b.mode || 'cohousing') === targetMode)
-        .sort((a, b) => (a.order || 0) - (b.order || 0))
         .map(b => ({ value: b.id, label: b.name }));
     // 當前合約對應床位的 buildingId, 供初始 prefill 用
     const currentProperty = mockData.properties.find(p => p.name === contract.propertyName);
@@ -1485,9 +1484,8 @@ function showContractForm(contract, opts = {}) {
 function showChangeBedForm(contract) {
     const targetMode = getMode() === 'managed' ? 'managed' : 'cohousing';
     const modeBuildingIds = new Set(mockData.buildings.filter(b => (b.mode || 'cohousing') === targetMode).map(b => b.id));
-    const buildingOptions = mockData.buildings
+    const buildingOptions = getSortedBuildings({ compareWithinStatus: (a, b) => (a.order || 0) - (b.order || 0) })
         .filter(b => (b.mode || 'cohousing') === targetMode)
-        .sort((a, b) => (a.order || 0) - (b.order || 0))
         .map(b => ({ value: b.id, label: b.name }));
     const currentProperty = mockData.properties.find(p => p.name === contract.propertyName);
     const initialBuildingId = currentProperty?.buildingId || buildingOptions[0]?.value || '';

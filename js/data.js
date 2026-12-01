@@ -602,13 +602,14 @@ export function runMigration() {
 // 開機立刻跑一次
 runMigration();
 
-// 全站統一館別排序：永遠按 id (B001 → B002 → ...) 升冪
-// 用法：getSortedBuildings()              全部館 (含停用)
-//      getSortedBuildings({ activeOnly: true })  只回啟用中
-export function getSortedBuildings({ activeOnly = false } = {}) {
-    let list = [...mockData.buildings];
-    if (activeOnly) list = list.filter(b => b.status === 'active');
-    return list.sort((a, b) => (a.id || '').localeCompare(b.id || ''));
+// 啟用館排在前面。同狀態預設按館別 ID 排序，表單可沿用自己的順序。
+export function getSortedBuildings({
+    activeOnly = false,
+    compareWithinStatus = (a, b) => (a.id || '').localeCompare(b.id || '')
+} = {}) {
+    return mockData.buildings
+        .filter(building => !activeOnly || building.status === 'active')
+        .sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || compareWithinStatus(a, b));
 }
 
 // 找指定床位目前的「進行中」合約 (renewalState='active' 且未過期)
