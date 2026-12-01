@@ -121,13 +121,11 @@ function destroyAllCharts() {
 
 export function initReportsCharts(scope) {
     destroyAllCharts();
-    // ⚠ 同步 init 時 browser layout 還沒做 → canvas parent width=0 → Chart.js 渲染 0x0 失敗
-    //    用 requestAnimationFrame 延後 1 frame, 讓 .pie-chart-canvas-wrap / .trend-chart-wrap 量到實際尺寸再 init
-    //    (使用者實測: 報表頁圓餅圖+折線圖很常空白 — 就是這個 race)
     const initOne = (spec) => {
+        if (!scope.isConnected) return;
         const canvas = scope.querySelector(`#${spec.canvasId}`);
         if (!canvas || typeof Chart === 'undefined') return;
-        // double check 父層真的有寬度才 init, 沒有就再 defer 一次 (插在 hidden tab 內或 layout 還沒收斂)
+        // 等到折線圖容器可量測再初始化。
         const parent = canvas.parentElement;
         if (parent && parent.offsetWidth === 0) {
             requestAnimationFrame(() => initOne(spec));
@@ -730,81 +728,56 @@ function computeAggForInvoices(invoices) {
     };
 }
 
-// 支出 Pareto — 排序 + 累積 %
-function computeExpensePareto(invoices) {
-    const expense = invoices.filter(i => i.direction === 'out');
-    const total = expense.reduce((s, i) => s + actualAmount(i), 0);
-    const byType = {};
-    expense.forEach(i => { byType[i.type || '其他'] = (byType[i.type || '其他'] || 0) + actualAmount(i); });
-    const sorted = Object.entries(byType).sort((a, b) => b[1] - a[1]);
-    let cum = 0;
-    return sorted.map(([type, amount]) => {
-        cum += amount;
-        return {
-            type, amount,
-            pct: total > 0 ? amount / total : 0,
-            cumPct: total > 0 ? cum / total : 0
-        };
-    });
+function computeExpenseBreakdown(invoices) {
+    const byType = new Map();
+    for (const invoice of invoices) {
+        if (invoice.direction !== 'out') continue;
+        const type = invoice.type || '其他';
+        byType.set(type, (byType.get(type) || 0) + actualAmount(invoice));
+    }
+    return [...byType.entries()]
+        .filter(([, amount]) => Number.isFinite(amount) && amount !== 0)
+        .sort((a, b) => b[1] - a[1]);
 }
 
-// 支出結構 — doughnut，config 1:1 跟 dashboard emptyBedsChart 對齊
-// 色票直接寫陣列 literal (不繞 getChartColors)
 const PIE_PALETTE = ['#ff8859', '#3f7c8a', '#d4a574', '#7a9a6a', '#b67d7d', '#9c8aaa', '#c4a486', '#7a7c80'];
 
 function renderExpensePie(items) {
-    if (items.length === 0 || items.every(it => it.amount === 0)) {
+    if (items.length === 0) {
         return emptyState({ mode: 'block', icon: 'ph-coin', title: '區間內無支出資料', hint: '調整上方區間試試' });
     }
-    const id = `report-chart-${++_chartCounter}`;
-    const colors = items.map((_, i) => PIE_PALETTE[i % PIE_PALETTE.length]);
-    _pendingCharts.push({
-        canvasId: id,
-        config: {
-            type: 'doughnut',
-            data: {
-                labels: items.map(it => it.type),
-                datasets: [{
-                    data: items.map(it => it.amount),
-                    backgroundColor: colors,
-                    borderColor: '#ffffff',
-                    borderWidth: 2,
-                    hoverOffset: 6
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                cutout: '55%',
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        callbacks: {
-                            label: (item) => {
-                                const total = items.reduce((s, x) => s + x.amount, 0);
-                                const pct = total > 0 ? ((item.parsed / total) * 100).toFixed(1) : '0';
-                                return `${item.label}：$${item.parsed.toLocaleString()} (${pct}%)`;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    // SVG 直接隨報表顯示，切換館別或日期時不必等待圖表套件量測。
+    const total = items.reduce((sum, [, amount]) => sum + Math.abs(amount), 0);
+    let start = 0;
+    const slices = items.map(([type, amount], idx) => {
+        const percentage = Math.abs(amount) / total * 100;
+        const color = PIE_PALETTE[idx % PIE_PALETTE.length];
+        const label = esc(type);
+        const arc = `<circle cx="110" cy="110" r="80" pathLength="100"
+            stroke="${color}" stroke-dasharray="${percentage} 100" stroke-dashoffset="${-start}">
+            <title>${label}：${amount.toLocaleString('zh-TW')} 元（${percentage.toFixed(1)}%）</title>
+        </circle>`;
+        start += percentage;
+        return { arc, color, label, amount, percentage };
     });
 
-    const legend = items.map((it, idx) => `
+    const legend = slices.map(({ color, label, amount, percentage }) => `
         <div class="pie-legend-item">
-            <span class="pie-legend-dot" style="background: ${colors[idx]};"></span>
+            <span class="pie-legend-dot" style="background: ${color};"></span>
             <div class="pie-legend-body">
-                <span class="pie-legend-label">${it.type}</span>
-                <span class="pie-legend-meta">${(it.pct * 100).toFixed(0)}% · ${moneyAmount(it.amount)}</span>
+                <span class="pie-legend-label">${label}</span>
+                <span class="pie-legend-meta">${percentage.toFixed(0)}% · ${moneyAmount(amount)}</span>
             </div>
         </div>
     `).join('');
 
     return `
         <div class="pie-chart-wrap">
-            <div class="pie-chart-canvas-wrap"><canvas id="${id}"></canvas></div>
+            <svg class="expense-pie-chart" viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="支出結構圓餅圖">
+                <g fill="none" stroke-width="48" transform="rotate(-90 110 110)">
+                    ${slices.map(slice => slice.arc).join('')}
+                </g>
+            </svg>
             <div class="pie-chart-legend">${legend}</div>
         </div>
     `;
@@ -1028,7 +1001,7 @@ function renderSingleBuildingAnalysis(buildingId) {
     }
     const invoices = recordedInRange(range).filter(i => i.buildingId === buildingId);
     const agg = computeAggForInvoices(invoices);
-    const pareto = computeExpensePareto(invoices);
+    const expenseBreakdown = computeExpenseBreakdown(invoices);
     const months = computeMonthlyTrend(range, buildingId);
     const monthCount = months.length;
 
@@ -1050,7 +1023,7 @@ function renderSingleBuildingAnalysis(buildingId) {
         <div class="charts-side-by-side">
             <div class="report-chart-card">
                 <div class="report-chart-title"><span><i class="ph ph-chart-pie"></i> 支出結構</span></div>
-                ${renderExpensePie(pareto)}
+                ${renderExpensePie(expenseBreakdown)}
             </div>
             <div class="report-chart-card">
                 <div class="report-chart-title"><span><i class="ph ph-chart-bar"></i> 月度趨勢 · 近 ${monthCount} 個月</span></div>
@@ -1268,7 +1241,7 @@ function renderAnalysisAllBuildings() {
     const range = reportState.viewRange;
     const rangeInvoices = recordedInRange(range);
     const summary = computeAggForInvoices(rangeInvoices);
-    const pareto = computeExpensePareto(rangeInvoices);
+    const expenseBreakdown = computeExpenseBreakdown(rangeInvoices);
     const months = computeMonthlyTrend(range);
     const monthCount = months.length;
     // 統計單位固定為館別 (2026-06-17 拿掉群組 toggle，照用戶要求)
@@ -1291,7 +1264,7 @@ function renderAnalysisAllBuildings() {
         <div class="charts-side-by-side">
             <div class="report-chart-card">
                 <div class="report-chart-title"><span><i class="ph ph-chart-pie"></i> 支出結構</span></div>
-                ${renderExpensePie(pareto)}
+                ${renderExpensePie(expenseBreakdown)}
             </div>
             <div class="report-chart-card">
                 <div class="report-chart-title"><span><i class="ph ph-chart-bar"></i> 月度趨勢 · 近 ${monthCount} 個月</span></div>
@@ -1786,7 +1759,6 @@ export function renderReports() {
 
 export function initReportsActions(scope) {
     initRangePicker(scope, () => refreshView());
-    // Chart.js init — 取代手寫 SVG + hover tooltip handler，hover/tooltip 由 Chart.js 內建
     initReportsCharts(scope);
 
     // Tab 切換 (上層: 總覽 / 各館 / 交叉)
@@ -1855,6 +1827,7 @@ export function initReportsActions(scope) {
     scope.querySelectorAll('[data-action="export-yearly-pdf"]').forEach(btn => {
         btn.addEventListener('click', () => exportYearlyAsPdf());
     });
+    return destroyAllCharts;
 }
 
 // 年度總表匯出 — 原地 window.print()，靠 @media print 隱藏其他 UI

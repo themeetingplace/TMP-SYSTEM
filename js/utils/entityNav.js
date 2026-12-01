@@ -5,7 +5,7 @@
 //   openEntity('tenant',  'T003');    // → 跳租客清單 + 打開 T003 詳情 modal
 //   openEntity('property','P040');
 //   openEntity('maintenance','M005');
-//   openEntity('invoice', 'INV-202605-01');  // → 跳帳務 + scroll + highlight 該列
+//   openEntity('invoice', 'INV-034');  // → 切至該筆的入帳月份並打開明細
 //
 // 同頁時不重複導頁，直接呼叫 detail 函式 (省一次 re-render)
 
@@ -13,7 +13,12 @@ import { showContractDetails } from '../views/contracts.js';
 import { showTenantDetails } from '../views/tenants.js';
 import { showPropertyDetails } from '../views/properties.js';
 import { showMaintenanceDetails } from '../views/maintenance.js';
+import { showInvoiceDetails } from '../views/finance.js';
+import { financeState } from '../views/finance-state.js';
+import { invoiceMonth, isPreCutoff, isRecordedInvoice, mockData } from '../data.js';
 import { canHelperView, isHelper } from './helperAccess.js';
+import { filterInvoicesByMode } from './modeFilter.js';
+import { refreshView } from './ui.js';
 
 const TYPE_TO_HASH = {
     property:    'properties',
@@ -25,17 +30,33 @@ const TYPE_TO_HASH = {
 const HELPER_ENTITY_VIEW = { property: 'occupancy', tenant: 'tenants', contract: 'contracts', invoice: 'unsettled', maintenance: 'maintenance' };
 
 export async function openEntity(type, id) {
-    if (!type || !id) return;
-    const targetHash = type === 'invoice' && isHelper() ? 'unsettled' : TYPE_TO_HASH[type];
-    if (!targetHash || !canHelperView(HELPER_ENTITY_VIEW[type])) return;
+    if (!id || !TYPE_TO_HASH[type] || !canHelperView(HELPER_ENTITY_VIEW[type])) return;
+    let targetHash = TYPE_TO_HASH[type];
+    let selectedMonthChanged = false;
+    if (type === 'invoice') {
+        const invoice = mockData.invoices.find(row => row.id === id);
+        if (!invoice || !filterInvoicesByMode([invoice]).length || (isHelper() && invoice.direction !== 'in')) return;
+        if (isHelper() || !isRecordedInvoice(invoice) || isPreCutoff(invoice)) {
+            targetHash = 'unsettled';
+        } else {
+            const month = invoiceMonth(invoice);
+            if (month && financeState.viewMonth !== month) {
+                financeState.viewMonth = month;
+                selectedMonthChanged = true;
+            }
+        }
+    }
     const currentHash = (window.location.hash.replace(/^#/, '') || 'dashboard');
 
-    // 不在目標頁 → 先換頁，等 view 渲染完才開 modal
+    // 路由先完成渲染，再開啟與列表篩選無關的明細。
     if (currentHash !== targetHash) {
-        window.location.hash = targetHash;
-        // 等 handleRoute 完成 (典型 60-150ms)
-        await new Promise(r => setTimeout(r, 180));
+        await new Promise(resolve => {
+            window.addEventListener('hashchange', resolve, { once: true });
+            window.location.hash = targetHash;
+        });
         if (window.location.hash !== `#${targetHash}`) return;
+    } else if (selectedMonthChanged) {
+        refreshView();
     }
 
     try {
@@ -44,7 +65,7 @@ export async function openEntity(type, id) {
             case 'tenant':      showTenantDetails(id); break;
             case 'contract':    showContractDetails(id); break;
             case 'maintenance': showMaintenanceDetails(id); break;
-            case 'invoice':     highlightTableRowById(id); break;
+            case 'invoice':     showInvoiceDetails(id); break;
             default: break;
         }
     } catch (e) {
@@ -86,20 +107,6 @@ export async function focusContractInManagement(id) {
         requestAnimationFrame(() => row.classList.add('row-flash'));
         setTimeout(() => row.classList.remove('row-flash'), 2400);
     });
-}
-
-// 帳務 / 報表頁沒 detail modal —— 改成捲到那列 + 短暫高亮
-function highlightTableRowById(id) {
-    // 用 data-row-id 或 search 字串找
-    let row = document.querySelector(`tr[data-row-id="${CSS.escape(id)}"]`);
-    if (!row) {
-        // fallback: search dataset
-        row = document.querySelector(`tr[data-search*="${CSS.escape(id.toLowerCase())}"]`);
-    }
-    if (!row) return;
-    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    row.classList.add('row-flash');
-    setTimeout(() => row.classList.remove('row-flash'), 2200);
 }
 
 // 暴露給 dashboard / topbar 用 (避免重複 import)

@@ -14,6 +14,7 @@ import { moneyAmount, adjustmentBadge } from '../utils/moneyDisplay.js';
 import { rowAction, rowActionGroup } from '../utils/rowActions.js';
 import { emptyState } from '../utils/emptyState.js';
 import { enhanceAmountInput } from '../utils/amountInput.js';
+import { canHelperView, isHelper, isOperationsReadOnly } from '../utils/helperAccess.js';
 
 const TODAY = new Date().toISOString().split('T')[0];
 
@@ -729,29 +730,42 @@ function showInvoiceForm(invoice = null, defaultDirection = 'in') {
     });
 }
 
-function showInvoiceDetails(id) {
+export function showInvoiceDetails(id) {
     const inv = mockData.invoices.find(x => x.id === id);
-    if (!inv) return;
+    if (!inv || !filterInvoicesByMode([inv]).length || (isHelper() && (!canHelperView('unsettled') || inv.direction !== 'in'))) return;
     const dirLabel = inv.direction === 'in' ? '收入' : '支出';
     const items = [
         { label: '方向', value: dirLabel },
-        { label: '館別', value: buildingName(inv.buildingId) },
-        { label: '物件', value: inv.propertyName || '（整館共用）' },
-        { label: inv.direction === 'in' ? '租客' : '對應合約', value: inv.direction === 'in' ? (inv.tenant || '—') : (inv.contractId || '—') },
-        { label: '項目', value: inv.type },
+        { label: '館別', value: escapeHtml(buildingName(inv.buildingId)) },
+        { label: '物件', value: escapeHtml(inv.propertyName || '（整館共用）') },
+        { label: inv.direction === 'in' ? '租客' : '對應合約', value: escapeHtml((inv.direction === 'in' ? inv.tenant : inv.contractId) || '—') },
+        { label: '項目', value: escapeHtml(inv.type || '—') },
         { label: inv.direction === 'in' ? '實收金額' : '實付金額', value: moneyAmount(actualAmount(inv)) },
-        { label: '入帳/付款日', value: inv.paidDate || inv.dueDate || '—' }
+        { label: '入帳/付款日', value: escapeHtml(inv.paidDate || inv.dueDate || '—') }
     ];
     if (isUnsettled(inv)) {
         const due = (Number(inv.amount) || 0) - (Number(inv.discount) || 0);
         items.push({ label: '待入帳金額', value: moneyAmount(Math.max(0, due - actualAmount(inv))) });
     }
     if (inv.direction === 'in') {
-        items.push({ label: '租期', value: inv.periodStart && inv.periodEnd ? `${inv.periodStart} ~ ${inv.periodEnd}` : '—' });
+        items.push({ label: '租期', value: inv.periodStart && inv.periodEnd ? escapeHtml(`${inv.periodStart} ~ ${inv.periodEnd}`) : '—' });
     }
-    items.push({ label: '狀態', value: `<span class="status-badge ${isUnsettled(inv) ? 'warning' : 'success'}">${inv.status}</span>` });
-    items.push({ label: '備註', value: inv.note || '—' });
-    openDetailModal({ title: `帳單 ${inv.id}`, items });
+    items.push({ label: '狀態', value: `<span class="status-badge ${isUnsettled(inv) ? 'warning' : 'success'}">${escapeHtml(inv.status || '—')}</span>` });
+    items.push({ label: '備註', value: escapeHtml(inv.note || '—') });
+    const canEdit = !isOperationsReadOnly() && isRecordedInvoice(inv) && !isPreCutoff(inv);
+    openDetailModal({
+        title: `帳單 ${escapeHtml(inv.id)}`,
+        items,
+        footerHtml: canEdit ? '<button type="button" class="btn btn-primary" data-write data-action="edit-from-detail">編輯帳單</button>' : '',
+        onMount: canEdit ? (overlay, close) => {
+            overlay.querySelector('[data-action="edit-from-detail"]').addEventListener('click', () => {
+                const invoice = mockData.invoices.find(row => row.id === id);
+                if (!invoice || isOperationsReadOnly() || !filterInvoicesByMode([invoice]).length) return;
+                close();
+                showInvoiceForm(invoice);
+            });
+        } : undefined
+    });
 }
 
 function confirmDelete(id) {

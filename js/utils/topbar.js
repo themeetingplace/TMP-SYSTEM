@@ -38,16 +38,12 @@ export function initGlobalSearch() {
         panel.innerHTML = renderResults(results, query);
         document.body.appendChild(panel);
 
-        panel.querySelectorAll('[data-entity-type]').forEach(item => {
-            item.addEventListener('click', () => {
-                // UIUX #2: 直接打開 entity 的 detail modal，不只是跳列表頁
-                const type = item.dataset.entityType;
-                const id = item.dataset.entityId;
-                if (window.openEntity && type && id) {
-                    window.openEntity(type, id);
-                }
-                close();
-            });
+        panel.addEventListener('click', event => {
+            const item = event.target.closest('button[data-entity-type]');
+            if (!item) return;
+            const { entityType, entityId } = item.dataset;
+            close();
+            void window.openEntity?.(entityType, entityId);
         });
     }
 
@@ -56,6 +52,19 @@ export function initGlobalSearch() {
         clearTimeout(debounce);
         if (!q) { close(); return; }
         debounce = setTimeout(() => open(q), 150);
+    });
+
+    input.addEventListener('keydown', event => {
+        if (event.isComposing) return;
+        if (event.key === 'Escape') {
+            clearTimeout(debounce);
+            close();
+        } else if (event.key === 'Enter' && input.value.trim()) {
+            event.preventDefault();
+            clearTimeout(debounce);
+            open(input.value.trim());
+            panel.querySelector('button[data-entity-type]')?.click();
+        }
     });
 
     document.addEventListener('click', (e) => {
@@ -67,12 +76,12 @@ export function initGlobalSearch() {
 
 function searchAll(query) {
     const q = query.toLowerCase();
-    const matches = (text) => text && text.toLowerCase().includes(q);
+    const matches = (text) => String(text ?? '').toLowerCase().includes(q);
     const helper = isHelper();
-    const properties = helper ? filterPropertiesByMode(mockData.properties) : mockData.properties;
-    const tenants = helper ? filterTenantsByMode(mockData.tenants) : mockData.tenants;
-    const contracts = helper ? filterContractsByMode(mockData.contracts) : mockData.contracts;
-    const invoices = helper ? filterInvoicesByMode(mockData.invoices).filter(i => i.direction === 'in') : mockData.invoices;
+    const properties = filterPropertiesByMode(mockData.properties);
+    const tenants = filterTenantsByMode(mockData.tenants);
+    const contracts = filterContractsByMode(mockData.contracts);
+    const invoices = filterInvoicesByMode(mockData.invoices).filter(i => !helper || i.direction === 'in');
 
     return {
         properties: canHelperView('occupancy') ? properties.filter(p =>
@@ -102,40 +111,40 @@ function renderResults(r, query) {
         r.properties.forEach(p => {
             // 副標前置租客名稱 (如有)，讓「用名字搜→出物件」時看得到是誰住的
             const tenantBit = p.tenant ? `${highlight(p.tenant, query)} · ` : '';
-            html += `<div class="search-result-item" data-entity-type="property" data-entity-id="${escapeAttr(p.id)}">
-                <div class="search-result-item-title">${highlight(p.name, query)}</div>
-                <div class="search-result-item-sub">${tenantBit}${escapeHtml(p.address || '')} · ${escapeHtml(p.status || '')}</div>
-            </div>`;
+            html += `<button type="button" class="search-result-item" data-entity-type="property" data-entity-id="${escapeAttr(p.id)}">
+                <span class="search-result-item-title">${highlight(p.name, query)}</span>
+                <span class="search-result-item-sub">${tenantBit}${escapeHtml(p.address || '')} · ${escapeHtml(p.status || '')}</span>
+            </button>`;
         });
         html += `</div>`;
     }
     if (r.tenants.length) {
         html += `<div class="search-result-group"><div class="search-result-group-title">租客 (${r.tenants.length})</div>`;
         r.tenants.forEach(t => {
-            html += `<div class="search-result-item" data-entity-type="tenant" data-entity-id="${escapeAttr(t.id)}">
-                <div class="search-result-item-title">${highlight(t.name, query)}</div>
-                <div class="search-result-item-sub">${escapeHtml(t.phone || '無電話')} · ${escapeHtml(t.currentProperty || '未指定物件')}</div>
-            </div>`;
+            html += `<button type="button" class="search-result-item" data-entity-type="tenant" data-entity-id="${escapeAttr(t.id)}">
+                <span class="search-result-item-title">${highlight(t.name, query)}</span>
+                <span class="search-result-item-sub">${escapeHtml(t.phone || '無電話')} · ${escapeHtml(t.currentProperty || '未指定物件')}</span>
+            </button>`;
         });
         html += `</div>`;
     }
     if (r.contracts.length) {
         html += `<div class="search-result-group"><div class="search-result-group-title">合約 (${r.contracts.length})</div>`;
         r.contracts.forEach(c => {
-            html += `<div class="search-result-item" data-entity-type="contract" data-entity-id="${escapeAttr(c.id)}">
-                <div class="search-result-item-title">${highlight(c.id, query)} · ${escapeHtml(c.tenant || '')}</div>
-                <div class="search-result-item-sub">${escapeHtml(c.propertyName || '')} · ${escapeHtml(c.status || '')}</div>
-            </div>`;
+            html += `<button type="button" class="search-result-item" data-entity-type="contract" data-entity-id="${escapeAttr(c.id)}">
+                <span class="search-result-item-title">${highlight(c.id, query)} · ${escapeHtml(c.tenant || '')}</span>
+                <span class="search-result-item-sub">${escapeHtml(c.propertyName || '')} · ${escapeHtml(c.status || '')}</span>
+            </button>`;
         });
         html += `</div>`;
     }
     if (r.invoices.length) {
         html += `<div class="search-result-group"><div class="search-result-group-title">帳單 (${r.invoices.length})</div>`;
         r.invoices.forEach(i => {
-            html += `<div class="search-result-item" data-entity-type="invoice" data-entity-id="${escapeAttr(i.id)}">
-                <div class="search-result-item-title">${highlight(i.id, query)} · ${escapeHtml(i.type || '')}</div>
-                <div class="search-result-item-sub">${escapeHtml(i.tenant || '')} · $${(i.amount ?? 0).toLocaleString()} · ${escapeHtml(i.status || '')}</div>
-            </div>`;
+            html += `<button type="button" class="search-result-item" data-entity-type="invoice" data-entity-id="${escapeAttr(i.id)}">
+                <span class="search-result-item-title">${highlight(i.id, query)} · ${escapeHtml(i.type || '')}</span>
+                <span class="search-result-item-sub">${escapeHtml(i.tenant || '')} · $${(i.amount ?? 0).toLocaleString()} · ${escapeHtml(i.status || '')}</span>
+            </button>`;
         });
         html += `</div>`;
     }

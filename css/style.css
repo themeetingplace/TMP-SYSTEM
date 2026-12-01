@@ -5888,18 +5888,18 @@ body[data-role="helper"] #expense-create-btn.helper-authorized-write { display: 
     .charts-side-by-side { grid-template-columns: 1fr; }
 }
 
-/* === 圓餅圖 (Tab 3 支出結構，Chart.js doughnut) === */
+/* 財務分析的支出結構 */
 .pie-chart-wrap {
     display: flex;
     align-items: center;
     gap: 1.25rem;
     flex-wrap: wrap;
 }
-.pie-chart-canvas-wrap {
+.expense-pie-chart {
     width: 220px;
-    height: 220px;
+    max-width: 100%;
+    height: auto;
     flex-shrink: 0;
-    position: relative;
 }
 .pie-chart-legend {
     flex: 1;
@@ -10501,9 +10501,13 @@ textarea.form-input {
 
 .search-result-item {
     display: block;
+    width: 100%;
     padding: 0.75rem 1rem;
-    text-decoration: none;
+    text-align: left;
+    font: inherit;
+    background: transparent;
     color: var(--text-main);
+    border: 0;
     border-bottom: 1px solid var(--border-color);
     cursor: pointer;
 }
@@ -10523,11 +10527,13 @@ tr.row-flash > td {
 }
 
 .search-result-item-title {
+    display: block;
     font-size: 0.875rem;
     font-weight: 500;
 }
 
 .search-result-item-sub {
+    display: block;
     font-size: 0.75rem;
     color: var(--text-muted);
     margin-top: 0.125rem;
