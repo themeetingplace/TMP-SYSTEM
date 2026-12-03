@@ -7,7 +7,11 @@
     <meta name="referrer" content="no-referrer">
     <meta name="signing-pilot-api" content="https://mkatwwouurwxlruisqwe.supabase.co/functions/v1/signing-pilot">
     <meta name="theme-color" content="#f7f4ef">
-    <title data-copy="pageTitle">手機簽署測試｜聚空間</title>
+    <title data-copy="pageTitle">線上電子簽約｜聚空間</title>
+    <meta name="description" content="透過 LINE 驗證後，即可閱讀並簽署您的聚空間租賃合約。">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="線上電子簽約｜聚空間">
+    <meta property="og:description" content="透過 LINE 驗證後，即可閱讀並簽署您的聚空間租賃合約。">
     <link rel="icon" href="/assets/logo-icon.png">
     <link rel="stylesheet" href="./pilot.css?v=multi-stroke-signing">
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
@@ -25,7 +29,7 @@
 
         <section id="access" class="panel" aria-labelledby="access-title">
             <h1 id="access-title" data-copy="verifyTitle">確認 LINE 帳號</h1>
-            <p id="access-status" role="status" data-copy="verifying">正在確認測試權限…</p>
+            <p id="access-status" role="status" data-copy="verifying">正在確認簽署權限…</p>
             <button id="access-retry" class="button primary" type="button" data-copy="retry" hidden>重新驗證</button>
         </section>
 
@@ -42,13 +46,13 @@
                     <p data-copy="welcome">感謝您選擇聚空間，祝您在這裡住得舒適自在。</p>
                     <p data-copy="instructions">請先閱讀合約，再完成線上簽署。如有任何疑問，歡迎透過 LINE 聯繫小編。</p>
                 </div>
-                <p id="lease-caption" class="caption" data-copy="testCaption">C576 續租合約 · 測試可使用虛構資料及暱稱</p>
+                <p id="lease-caption" class="caption" data-copy="testCaption">租賃合約</p>
                 <div class="paper">
                     <div class="paper-tools">
                         <span data-copy="paperInstructions">點選合約上的欄位</span>
                         <button id="zoom" class="text-button" type="button" data-copy="zoomIn" aria-pressed="false">放大查看</button>
                     </div>
-                    <div id="contract-view" class="paper-scroll" tabindex="0" role="region" data-label="paperLabel" aria-label="完整測試合約">
+                    <div id="contract-view" class="paper-scroll" tabindex="0" role="region" data-label="paperLabel" aria-label="完整合約">
                         <div id="contract-sheet" class="sheet"></div>
                     </div>
                     <nav id="contract-page" class="pdf-page" data-label="paperNavigation" aria-label="合約翻頁" hidden>
@@ -71,7 +75,7 @@
             </section>
 
             <section id="sign" class="panel" aria-labelledby="sign-title" hidden>
-                <h1 id="sign-title" tabindex="-1" data-copy="confirmTitle">確認測試合約</h1>
+                <h1 id="sign-title" tabindex="-1" data-copy="confirmTitle">確認簽署內容</h1>
                 <p class="caption" data-copy="confirmHint">確認下方 PDF 中的資料、簽名和日期。</p>
                 <div class="paper">
                     <div class="paper-tools">
@@ -89,7 +93,7 @@
                 </div>
                 <label class="consent">
                     <input id="consent" type="checkbox">
-                    <span data-copy="consent">我已閱讀這份測試合約，並同意使用電子方式簽署。</span>
+                    <span data-copy="consent">我已閱讀本合約，並同意以電子方式簽署及送出。</span>
                 </label>
                 <p id="submit-status" class="message" role="status" hidden></p>
                 <div class="actions">
@@ -100,9 +104,9 @@
 
             <section id="done" class="panel result" aria-labelledby="done-title" hidden>
                 <div class="result-mark" aria-hidden="true">✓</div>
-                <h1 id="done-title" tabindex="-1" data-copy="doneTitle">測試簽署完成</h1>
-                <p data-copy="doneHint">填寫內容和簽名已放入合約原頁，可查看或下載測試副本。</p>
-                <div id="signed-view" class="paper-scroll signed-view" tabindex="0" role="region" data-label="doneLabel" aria-label="已簽測試合約"></div>
+                <h1 id="done-title" tabindex="-1" data-copy="doneTitle">已送出簽署檔</h1>
+                <p data-copy="doneHint">我們已收到您的簽署檔，將確認後歸檔。您可以下載 PDF 副本留存。</p>
+                <div id="signed-view" class="paper-scroll signed-view" tabindex="0" role="region" data-label="doneLabel" aria-label="已簽署的合約"></div>
                 <nav id="signed-page" class="pdf-page" data-label="doneNavigation" aria-label="簽署副本翻頁" hidden>
                     <button class="text-button" data-page="previous" data-copy="previous" type="button">‹ 上一頁</button>
                     <span data-page="count" role="status"></span>
