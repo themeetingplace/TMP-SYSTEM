@@ -27,6 +27,7 @@ import { buildContractLineMessage } from '../utils/contractLineMessage.js';
 import { ensureContractTemplatePdf } from '../utils/contractTemplateLoader.js';
 import { supabase } from '../supabase.js';
 import { fromDb } from '../db-mapping.js';
+import { openReturnedContracts } from './returned-contracts.js';
 
 const CONTRACT_STATUSES = ['已簽署', '待簽署', '即將到期', '已終止'];
 const TODAY_DATE = new Date();
@@ -806,7 +807,10 @@ export function renderContracts() {
         <div class="card">
             <div class="flex justify-between items-center mb-4">
                 <h2 class="card-title" style="margin-bottom: 0;"><i class="ph ph-file-text"></i> 合約管理</h2>
-                <div class="flex gap-2">
+                <div class="flex gap-2 contracts-heading-actions">
+                    ${canReviewContractSignatures() ? `<button type="button" class="btn btn-outline" id="btn-returned-contracts">
+                        <i class="ph ph-tray" aria-hidden="true"></i> 回傳合約
+                    </button>` : ''}
                     <div class="search-bar" style="width: 250px;">
                         <i class="ph ph-magnifying-glass"></i>
                         <input type="text" placeholder="搜尋合約編號或租客..." style="font-size: var(--text-base);">
@@ -2286,6 +2290,7 @@ export function confirmSnooze(id) {
 
 export function initContractActions(scope) {
     initSignatureReviewQueue(scope);
+    scope.querySelector('#btn-returned-contracts')?.addEventListener('click', openReturnedContracts);
 
     // 新增合約 → 走統一的「新增入住」流程 (建合約+帳單+床位+租客+checkin 一氣呵成)
     scope.querySelector('#btn-new-contract')?.addEventListener('click', () => showCheckinAssignmentForm());
