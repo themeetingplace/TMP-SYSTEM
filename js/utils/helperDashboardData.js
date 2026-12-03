@@ -1,3 +1,31 @@
+const taipeiGreetingClock = new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', hourCycle: 'h23', weekday: 'short'
+});
+const WEEKDAYS = { Sun: '星期日', Mon: '星期一', Tue: '星期二', Wed: '星期三', Thu: '星期四', Fri: '星期五', Sat: '星期六' };
+const GREETINGS = [
+    { label: '早安', lines: ['先喝口水，再和待辦打個招呼。', '今天的值班台，從一口咖啡開始。', '新的一天，先做最順手的那件。'] },
+    { label: '午安', lines: ['先吃飯，待辦會等你。', '午餐吃飽，下午才有力氣找收據。', '忙到現在，先給自己喝口水的時間。'] },
+    { label: '下午好', lines: ['收據先拍照，晚點就少找一張。', '下午茶可以續杯，待辦慢慢清。', '忙歸忙，也留個空檔伸伸懶腰。'] },
+    { label: '晚上好', lines: ['交班前記一筆，明天少猜一題。', '最後一筆記好，今晚就能安心收工。', '今天辛苦了，收好收據也記得收工。'] }
+];
+
+export function buildHelperGreeting(now = new Date()) {
+    const { year, month, day, hour, weekday } = Object.fromEntries(
+        taipeiGreetingClock.formatToParts(now).map(part => [part.type, part.value])
+    );
+    const localHour = Number(hour);
+    const period = localHour < 5 || localHour >= 18 ? 3 : localHour < 11 ? 0 : localHour < 14 ? 1 : 2;
+    const { label, lines } = GREETINGS[period];
+    const dayIndex = Date.UTC(Number(year), Number(month) - 1, Number(day)) / 86_400_000;
+    return {
+        label,
+        line: lines[((dayIndex % lines.length) + lines.length) % lines.length],
+        dateLabel: `${month} 月 ${day} 日`,
+        weekdayLabel: WEEKDAYS[weekday]
+    };
+}
+
 function monthKeyOf(value) {
     return String(value || '').slice(0, 7);
 }

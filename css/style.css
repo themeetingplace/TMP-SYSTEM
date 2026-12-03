@@ -4369,6 +4369,7 @@ body:not([data-role="helper"]) .helper-handbook-nav { display: none; }
     letter-spacing: 0.08em;
 }
 .helper-home-hero h1 { margin: 0.35rem 0 0; font-size: clamp(1.55rem, 3vw, 2.2rem); letter-spacing: -0.035em; }
+.helper-home-greeting-line { margin: 0.35rem 0 0; color: var(--text-muted); font-size: var(--text-sm); }
 .helper-home-hero-tools { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.75rem; }
 .helper-duty-link {
     display: flex;

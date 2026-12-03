@@ -1,7 +1,7 @@
 import { supabase } from '../supabase.js';
 import { mockData } from '../data.js';
 import { currentModeBuildingIdSet } from '../utils/modeFilter.js';
-import { buildMonthCells, buildPettyCashSnapshot, buildStayEvents } from '../utils/helperDashboardData.js';
+import { buildHelperGreeting, buildMonthCells, buildPettyCashSnapshot, buildStayEvents } from '../utils/helperDashboardData.js';
 import { buildRentCollectionRows, rentCollectionCounts, rentCollectionStatusMeta } from '../utils/helperRentCollectionData.js';
 import { queueExpensePrefill } from '../utils/expensePrefill.js';
 import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
@@ -236,15 +236,14 @@ function calendarHtml() {
 
 export function renderHelperDashboard() {
     const name = document.querySelector('.user-profile .user-name')?.textContent?.trim() || '小幫手';
-    const today = new Date();
-    const dateLabel = `${today.getMonth() + 1} 月 ${today.getDate()} 日`;
-    const weekdayLabel = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][today.getDay()];
+    const { label, line, dateLabel, weekdayLabel } = buildHelperGreeting();
     return `
         <div class="helper-home">
             <section class="helper-home-hero">
                 <div>
                     <span class="helper-home-shift"><i class="ph ph-sun-horizon"></i> 今日值班台</span>
-                    <h1>${esc(name)}，早安</h1>
+                    <h1>${esc(name)}，<span data-helper-greeting>${label}</span></h1>
+                    <p class="helper-home-greeting-line" data-helper-greeting-line>${line}</p>
                 </div>
                 <div class="helper-home-hero-tools">
                     <a class="helper-duty-link" href="https://garbage-duty-euw.pages.dev/" target="_blank" rel="noopener noreferrer">
@@ -315,7 +314,7 @@ function bindCalendar(scope) {
     });
 }
 
-export async function initHelperDashboardActions(scope) {
+export function initHelperDashboardActions(scope) {
     scope.querySelectorAll('[data-helper-expense]').forEach(button => button.addEventListener('click', () => {
         if (button.disabled) {
             showToast('這個帳號尚未開放館務報帳權限', 'warning');
@@ -327,6 +326,32 @@ export async function initHelperDashboardActions(scope) {
     bindCalendar(scope);
     if (canViewRentCollection()) bindRentCollection(scope);
 
+    const greeting = scope.querySelector('[data-helper-greeting]');
+    const greetingLine = scope.querySelector('[data-helper-greeting-line]');
+    const date = scope.querySelector('.helper-home-date');
+    const dateText = date.querySelector('strong');
+    const weekday = date.querySelector('small');
+    function updateGreeting() {
+        const { label, line, dateLabel, weekdayLabel } = buildHelperGreeting();
+        if (greeting.textContent !== label) greeting.textContent = label;
+        if (greetingLine.textContent !== line) greetingLine.textContent = line;
+        if (dateText.textContent !== dateLabel) {
+            dateText.textContent = dateLabel;
+            weekday.textContent = weekdayLabel;
+            date.setAttribute('aria-label', `今天是 ${dateLabel} ${weekdayLabel}`);
+        }
+    }
+
+    const greetingTimer = window.setInterval(updateGreeting, 60_000);
+    window.addEventListener('focus', updateGreeting);
+    void loadHelperDashboardData(scope);
+    return () => {
+        window.clearInterval(greetingTimer);
+        window.removeEventListener('focus', updateGreeting);
+    };
+}
+
+async function loadHelperDashboardData(scope) {
     const { data, error } = await supabase
         .from('expense_claims')
         .select('building_id,expense_date,category,funding_source,amount,status');

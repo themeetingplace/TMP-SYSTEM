@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildMonthCells, buildPettyCashSnapshot, buildStayEvents } from '../js/utils/helperDashboardData.js';
+import { buildHelperGreeting, buildMonthCells, buildPettyCashSnapshot, buildStayEvents } from '../js/utils/helperDashboardData.js';
+
+const greetingAt = iso => buildHelperGreeting(new Date(iso));
+assert.equal(greetingAt('2026-12-02T20:59:00Z').label, '晚上好');
+assert.equal(greetingAt('2026-12-02T21:00:00Z').label, '早安');
+assert.equal(greetingAt('2026-12-03T03:00:00Z').label, '午安');
+assert.equal(greetingAt('2026-12-03T06:00:00Z').label, '下午好');
+assert.equal(greetingAt('2026-12-03T10:00:00Z').label, '晚上好');
+assert.equal(greetingAt('2026-12-02T21:00:00Z').dateLabel, '12 月 3 日');
+assert.equal(greetingAt('2026-12-02T21:00:00Z').weekdayLabel, '星期四');
+assert.equal(greetingAt('2026-12-03T10:00:00Z').line, greetingAt('2026-12-03T13:00:00Z').line);
+assert.notEqual(greetingAt('2026-12-03T10:00:00Z').line, greetingAt('2026-12-04T10:00:00Z').line);
 
 const helperDashboardSource = readFileSync(new URL('../js/views/helper-dashboard.js', import.meta.url), 'utf8');
 const appShellSource = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
