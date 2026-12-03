@@ -13,6 +13,7 @@ import { renderContracts, initContractActions, initSignatureReviewQueue } from '
 import { renderFinance, initFinanceActions } from './views/finance.js';
 import { renderUnsettled, initUnsettledActions } from './views/unsettled.js';
 import { renderExpenses, initExpensesActions } from './views/expenses.js';
+import { renderHandoffLauncher, initHandoffLauncher } from './views/helper-handoff.js';
 import { renderReports, initReportsActions } from './views/reports.js';
 import { reportState } from './views/report-state.js';
 import { renderMaintenance, initMaintenanceActions } from './views/maintenance.js';
@@ -83,6 +84,22 @@ function initHome(scope) {
     if (window.__currentRole === 'helper') return initHelperDashboardActions(scope);
     return initSignatureReviewQueue(scope, { onDashboard: true });
 }
+
+function renderHelperWorkspace() {
+    const launcher = window.__currentRole === 'owner'
+        ? `<div class="handoff-workspace-launcher">${renderHandoffLauncher()}</div>` : '';
+    return launcher + renderExpenses();
+}
+
+function initHelperWorkspace(scope) {
+    void initExpensesActions(scope);
+    if (window.__currentRole !== 'owner') return;
+
+    const openOnMount = window.location.hash === '#expenses/handoff';
+    if (openOnMount) window.history.replaceState(window.history.state, '', '#expenses');
+    return initHandoffLauncher(scope, { openOnMount });
+}
+
 const routes = {
     dashboard:     { title: '首頁',         group: '總覽', render: renderHome, init: initHome },
     'helper-training': { title: '小幫手教戰手冊', group: '總覽', render: renderHelperTraining, init: initHelperTrainingActions, helperOnly: true },
@@ -91,7 +108,7 @@ const routes = {
     contracts:     { title: '合約管理',     group: '營運', render: renderContracts,  init: initContractActions },
     finance:       { title: '總收支表',     group: '帳務', render: renderFinance,    init: initFinanceActions },
     unsettled:     { title: '房租查帳',     group: '帳務', render: renderUnsettled,  init: initUnsettledActions },
-    expenses:      { title: '館務報帳',     group: '帳務', render: renderExpenses,   init: initExpensesActions, allowedModes: ['cohousing'] },
+    expenses:      { title: '館務報帳',     group: '帳務', render: renderHelperWorkspace, init: initHelperWorkspace, allowedModes: ['cohousing'] },
     reports:       { title: '報表',         group: '分析', render: renderReports,    init: initReportsActions },
     maintenance:   { title: '維修管理',     group: '營運', render: renderMaintenance,init: initMaintenanceActions },
     tenants:       { title: '租客清單',     group: '營運', render: renderTenants,    init: initTenantActions },
@@ -135,6 +152,11 @@ function handleRoute() {
         window.location.hash = defaultView;
         return;
     }
+    if (baseHash === 'expenses' && hash !== 'expenses'
+        && (hash !== 'expenses/handoff' || window.__currentRole !== 'owner')) {
+        window.location.hash = 'expenses';
+        return;
+    }
     // owner-only route guard：非 owner 直接打 #admin-users 也擋掉
     if (route.ownerOnly && window.__currentRole !== 'owner') {
         showToast('此頁僅限 Owner 存取', 'warning');
@@ -153,14 +175,15 @@ function handleRoute() {
         window.location.hash = HELPER_DEFAULT_HASH;
         return;
     }
-    pageTitle.textContent = route.title;
+    const title = baseHash === 'expenses' && window.__currentRole === 'owner' ? '小幫手工作台' : route.title;
+    pageTitle.textContent = title;
     // M-2: 更新 breadcrumb (取代寫死的「聚空間」eyebrow)
     const breadcrumbEl = document.getElementById('page-breadcrumb');
     if (breadcrumbEl) {
         if (route.group) {
-            breadcrumbEl.innerHTML = `${route.group} <span class="pb-sep">›</span> <span class="pb-current">${route.title}</span>`;
+            breadcrumbEl.innerHTML = `${route.group} <span class="pb-sep">›</span> <span class="pb-current">${title}</span>`;
         } else {
-            breadcrumbEl.textContent = route.title;
+            breadcrumbEl.textContent = title;
         }
     }
     // M-R-1: 切頁後自動關閉手機 drawer
@@ -562,7 +585,7 @@ window.addEventListener('bms:data-changed', (e) => {
     if (document.querySelector('.modal-overlay')) return;
     clearTimeout(_dataChangedTimer);
     _dataChangedTimer = setTimeout(() => {
-        if (window.location.hash !== '#helper-training') handleRoute();
+        if (window.location.hash !== '#helper-training' && !document.querySelector('.modal-overlay')) handleRoute();
     }, 150);
 });
 

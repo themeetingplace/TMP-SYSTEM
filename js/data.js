@@ -1605,6 +1605,8 @@ export const store = {
             phone: pick('phone'),
             email: pick('email'),
             emergencyContact: pick('emergencyContact'),
+            rentSubsidyIntent: pick('rentSubsidyIntent') || null,
+            subleaseRegistrationStatus: pick('subleaseRegistrationStatus') || null,
             currentProperty: pick('currentProperty'),
             status: pick('status'),
             source: pick('source'),

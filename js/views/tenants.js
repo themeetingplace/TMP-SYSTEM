@@ -11,6 +11,10 @@ import { contractPaymentStatus } from '../utils/contractPaymentStatus.js';
 import { resolveTenantBuildingName, tenantNewestFirst } from '../utils/tenantList.js';
 
 const TENANT_STATUSES = ['居住中', '待入住', '已退租'];
+const TENANT_TRACKING = [
+    { key: 'rentSubsidyIntent', title: '租補申請', label: '有意申請租補', checked: 'yes', unchecked: 'no', negativeLabel: '不申請' },
+    { key: 'subleaseRegistrationStatus', title: '轉租資料登記', label: '已完成轉租資料登記', checked: 'registered', unchecked: 'not_registered', negativeLabel: '尚未登記' }
+];
 
 export function renderTenants() {
     const tenants = [...filterTenantsByMode(mockData.tenants)].sort(tenantNewestFirst);
@@ -211,33 +215,57 @@ export function renderTenants() {
     `;
 }
 
-export function showTenantForm(tenant = null, { onCreated } = {}) {
+export function showTenantForm(tenant = null, { onCreated, onUpdated } = {}) {
     if (isOperationsReadOnly()) return;
     const isEdit = !!tenant;
+    let updated = null;
     const propertyOptions = [
         { value: '', label: '— 無 —' },
-        ...mockData.properties.map(p => ({ value: p.name, label: p.name.replace('聚空間 - ', '') }))
+        ...mockData.properties.map(p => ({ value: p.name, label: esc(p.name.replace('聚空間 - ', '')) }))
     ];
-    const sourceOptions = (mockData.tenantSources || []).map(s => ({ value: s.name, label: s.name }));
-    const defaultSource = sourceOptions[0]?.value || '';
+    if (tenant?.currentProperty && !propertyOptions.some(option => option.value === tenant.currentProperty)) {
+        propertyOptions.push({ value: tenant.currentProperty, label: esc(tenant.currentProperty) });
+    }
+    const sourceOptions = (mockData.tenantSources || []).map(s => ({ value: s.name, label: esc(s.name) }));
+    if (tenant?.source && !sourceOptions.some(option => option.value === tenant.source)) {
+        sourceOptions.push({ value: tenant.source, label: esc(tenant.source) });
+    }
+    const statuses = TENANT_STATUSES.map(value => ({ value, label: value }));
+    if (tenant?.status && !TENANT_STATUSES.includes(tenant.status)) {
+        statuses.push({ value: tenant.status, label: esc(tenant.status) });
+    }
+    const trackingValues = isEdit ? Object.fromEntries(TENANT_TRACKING.map(field =>
+        [field.key, tenant[field.key] === field.checked]
+    )) : {};
     openFormModal({
-        title: isEdit ? `編輯租客：${tenant.name}` : '新增租客',
+        title: isEdit ? `編輯租客：${esc(tenant.name)}` : '新增租客',
         maxWidth: 700,
         fields: [
-            { name: 'source', label: '顧客來源', type: 'select', required: true, span: 2, options: sourceOptions, value: tenant?.source ?? defaultSource, hint: '從哪邊聯絡我們的（系統設定可新增來源）' },
+            { name: 'source', label: '顧客來源', type: 'select', required: !isEdit || !!tenant.source, span: 2, options: sourceOptions, value: isEdit ? tenant.source : sourceOptions[0]?.value, hint: '從哪邊聯絡我們的（系統設定可新增來源）' },
             { name: 'name', label: '姓名', type: 'text', required: true },
             { name: 'phone', label: '電話', type: 'tel', required: false, placeholder: '例：0912-345-678' },
             { name: 'email', label: '電子郵件', type: 'email', required: false, span: 2 },
-            { name: 'status', label: '狀態', type: 'select', required: true, options: TENANT_STATUSES, value: tenant?.status ?? '待入住' },
+            { name: 'status', label: '狀態', type: 'select', required: !isEdit || !!tenant.status, options: statuses, value: isEdit ? tenant.status : '待入住' },
             { name: 'currentProperty', label: '目前物件', type: 'select', options: propertyOptions, hint: '可選擇住客所在物件' },
             { name: 'emergencyContact', label: '緊急聯絡人', type: 'text', span: 2, placeholder: '例：王小明 (0911-222-333)' },
+            ...(isEdit ? TENANT_TRACKING.map(field => ({ name: field.key, label: field.label, type: 'checkbox' })) : []),
             { name: 'note', label: '備註', type: 'textarea', span: 2, rows: 3, placeholder: '寫一些關於這位租客的備忘（個性、特殊狀況、注意事項…）' }
         ],
-        values: tenant ?? {},
+        values: { ...tenant, ...trackingValues },
         submitLabel: isEdit ? '儲存變更' : '建立',
+        onClose: () => { if (updated) onUpdated?.(updated); },
         onSubmit: (values) => {
             if (isEdit) {
-                store.updateTenant(tenant.id, values);
+                TENANT_TRACKING.forEach(field => {
+                    const checked = values[field.key];
+                    if (checked === trackingValues[field.key]) delete values[field.key];
+                    else values[field.key] = checked ? field.checked : field.unchecked;
+                });
+                updated = store.updateTenant(tenant.id, values);
+                if (!updated) {
+                    showToast('找不到這筆租客資料，請重新開啟。', 'warning');
+                    return false;
+                }
                 showToast(`已更新：${values.name}`, 'success');
             } else {
                 const created = store.addTenant(values);
@@ -251,7 +279,7 @@ export function showTenantForm(tenant = null, { onCreated } = {}) {
 
 export function showTenantDetails(id) {
     if (!canHelperView('tenants')) return;
-    const t = (isHelper() ? filterTenantsByMode(mockData.tenants) : mockData.tenants).find(x => x.id === id);
+    const t = (isOperationsReadOnly() ? filterTenantsByMode(mockData.tenants) : mockData.tenants).find(x => x.id === id);
     if (!t) return;
     const canEdit = !isOperationsReadOnly();
     const statusClass = t.status === '居住中' ? 'success' : t.status === '待入住' ? 'warning' : 'info';
@@ -379,27 +407,61 @@ export function showTenantDetails(id) {
     openDetailModal({
         title: '租客詳細資料',
         maxWidth: 780,
+        footerHtml: canEdit ? '<button type="button" class="btn btn-primary" data-action="edit-tenant-details"><i class="ph ph-pencil-simple" aria-hidden="true"></i> 編輯資料</button>' : '',
         items: [
-            { label: '租客編號', value: t.id },
-            { label: '姓名', value: t.name },
-            { label: '顧客來源', value: t.source ? `<span class="status-badge info">${t.source}</span>` : '<span style="color: var(--text-muted)">未填</span>' },
-            { label: '電話', value: t.phone ? `<a href="tel:${t.phone.replace(/\D/g,'')}">${t.phone}</a>` : '—' },
-            { label: '電子郵件', value: t.email ? `<a href="mailto:${t.email}">${t.email}</a>` : '—' },
-            { label: '狀態', value: `<span class="status-badge ${statusClass}">${t.status}</span>` },
-            { label: '目前物件', value: t.currentProperty || '無' },
-            { label: '緊急聯絡人', value: t.emergencyContact || '無' },
+            { label: '租客編號', value: esc(t.id) },
+            { label: '姓名', value: esc(t.name) },
+            { label: '顧客來源', value: t.source ? `<span class="status-badge info">${esc(t.source)}</span>` : '<span style="color: var(--text-muted)">未填</span>' },
+            { label: '電話', value: t.phone ? `<a href="tel:${t.phone.replace(/\D/g,'')}">${esc(t.phone)}</a>` : '—' },
+            { label: '電子郵件', value: t.email ? `<a href="mailto:${esc(t.email)}">${esc(t.email)}</a>` : '—' },
+            { label: '狀態', value: `<span class="status-badge ${statusClass}">${esc(t.status || '未標示')}</span>` },
+            { label: '目前物件', value: esc(t.currentProperty || '無') },
+            { label: '緊急聯絡人', value: esc(t.emergencyContact || '無') },
+            ...TENANT_TRACKING.map(field => ({
+                label: field.title,
+                value: `<label class="tenant-tracking-check">
+                    <input type="checkbox" data-tenant-tracking="${field.key}"
+                        ${t[field.key] === field.checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>
+                    <span>${field.label}</span>
+                </label>`
+            })),
             { label: 'LINE 綁定', value: (t.lineUserId
-                ? `<span class="status-badge success"><i class="ph-fill ph-check-circle"></i> 已綁定</span>${t.lineDisplayName ? ` · ${t.lineDisplayName}` : ''}`
+                ? `<span class="status-badge success"><i class="ph-fill ph-check-circle"></i> 已綁定</span>${t.lineDisplayName ? ` · ${esc(t.lineDisplayName)}` : ''}`
                 : '<span style="color: var(--text-muted)">未綁定</span>')
                 + (canEdit ? ` <button class="btn btn-outline" data-action="merge-line"><i class="ph ph-link"></i> 合併其他 LINE 綁定紀錄</button>` : '')
                 + (canEdit && t.lineUserId ? ` <button class="btn btn-outline" data-action="unbind-line"><i class="ph ph-link-break"></i> 解除綁定</button>` : '') },
             ...(isHelper() ? [] : [{ label: '身分證 (浮水印)', value: idCardHtml }]),
             { label: '備註', value: t.note
-                ? `<span style="white-space: pre-wrap; color: var(--text-main);">${t.note.replace(/</g, '&lt;')}</span>`
+                ? `<span style="white-space: pre-wrap; color: var(--text-main);">${esc(t.note)}</span>`
                 : '<span style="color: var(--text-muted)">無</span>' }
         ],
         extraHtml: historyHtml,
         onMount: (overlay, close) => {
+            if (canEdit) TENANT_TRACKING.forEach(field => {
+                const checkbox = overlay.querySelector(`[data-tenant-tracking="${field.key}"]`);
+                checkbox.addEventListener('change', () => {
+                    if (isOperationsReadOnly()) {
+                        checkbox.checked = !checkbox.checked;
+                        return;
+                    }
+                    const value = checkbox.checked ? field.checked : field.unchecked;
+                    if (!store.updateTenant(id, { [field.key]: value })) {
+                        checkbox.checked = !checkbox.checked;
+                        showToast('找不到這筆租客資料，請重新開啟。', 'warning');
+                        return;
+                    }
+                    showToast('已更新租客資料', 'success');
+                });
+            });
+            overlay.querySelector('[data-action="edit-tenant-details"]')?.addEventListener('click', () => {
+                const latest = mockData.tenants.find(item => item.id === id);
+                if (!latest) return;
+                showTenantForm(latest, { onUpdated: () => {
+                    if (!overlay.isConnected || overlay.classList.contains('is-closing')) return;
+                    close();
+                    showTenantDetails(id);
+                } });
+            });
             overlay.querySelectorAll('[data-action="open-history-contract"]').forEach(btn => {
                 btn.addEventListener('click', async () => {
                     const contractId = btn.dataset.contractId;
@@ -721,6 +783,10 @@ function showMergeFieldChooser(target, source, onConfirm) {
         { key: 'email', label: 'Email', get: t => t.email || '' },
         { key: 'emergencyContact', label: '緊急聯絡人', get: t => t.emergencyContact || '' },
         { key: 'source', label: '顧客來源', get: t => t.source || '' },
+        ...TENANT_TRACKING.map(field => ({
+            key: field.key, label: field.title,
+            get: t => t[field.key] === field.checked ? field.label : t[field.key] === field.unchecked ? field.negativeLabel : ''
+        })),
         { key: 'idCard', label: '身分證照片', get: t => t.idCardFrontPath ? '已上傳' : '' }
     ];
     // 只列出兩邊不一樣的欄位 (含一邊空一邊有值)

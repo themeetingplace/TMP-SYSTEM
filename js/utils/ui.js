@@ -145,7 +145,7 @@ export function closeAllModals() {
 }
 
 // 表單 modal：自動產出欄位與按鈕，回傳值給 onSubmit
-export function openFormModal({ title, fields = [], values = {}, submitLabel = '儲存', cancelLabel = '取消', onSubmit, onFormMount, maxWidth = 600, headerHtml = '' }) {
+export function openFormModal({ title, fields = [], values = {}, submitLabel = '儲存', cancelLabel = '取消', onSubmit, onFormMount, onClose, maxWidth = 600, headerHtml = '' }) {
     const fieldsHtml = fields.map(f => renderField(f, values[f.name] ?? f.value ?? '')).join('');
     const datalistsHtml = fields
         .filter(f => Array.isArray(f.suggestions) && f.suggestions.length)
@@ -169,6 +169,7 @@ export function openFormModal({ title, fields = [], values = {}, submitLabel = '
         bodyHtml,
         footerHtml,
         maxWidth,
+        onClose,
         lockOutsideClose: true,  // 編輯中誤點外面 → 震動提醒，不直接關掉
         onMount: (overlay, close) => {
             const form = overlay.querySelector('#form-modal-form');

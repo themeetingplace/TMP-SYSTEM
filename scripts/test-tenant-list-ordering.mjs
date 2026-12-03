@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolveTenantBuildingName, tenantNewestFirst } from '../js/utils/tenantList.js';
+import { fromDb, toDb } from '../js/db-mapping.js';
 
 const tenantsView = readFileSync(new URL('../js/views/tenants.js', import.meta.url), 'utf8');
 const dbMapping = readFileSync(new URL('../js/db-mapping.js', import.meta.url), 'utf8');
@@ -25,5 +26,15 @@ const properties = [{ name: '聚空間 - 松山館 R1-A', buildingId: 'B1' }];
 assert.equal(resolveTenantBuildingName({ currentProperty: '聚空間 - 松山館 R1-A' }, { properties, buildings }), '松山館');
 assert.equal(resolveTenantBuildingName({ currentProperty: '中山館 R2-B' }, { properties, buildings }), '中山館');
 assert.equal(resolveTenantBuildingName({ currentProperty: '' }, { properties, buildings }), '未分類');
+
+const legacy = fromDb.tenant({ id: 'T001', name: '測試住客' });
+assert.equal(legacy.rentSubsidyIntent, null);
+assert.equal(legacy.subleaseRegistrationStatus, null);
+const saved = toDb.tenant({ ...legacy, rentSubsidyIntent: 'no', subleaseRegistrationStatus: 'registered' });
+assert.equal(saved.rent_subsidy_intent, 'no');
+assert.equal(saved.sublease_registration_status, 'registered');
+assert.equal(fromDb.tenant(saved).rentSubsidyIntent, 'no');
+assert.equal(fromDb.tenant(saved).subleaseRegistrationStatus, 'registered');
+assert.equal(toDb.tenant({ ...legacy, rentSubsidyIntent: null }).rent_subsidy_intent, null);
 
 console.log('tenant list ordering checks passed');

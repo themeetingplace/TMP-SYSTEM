@@ -8,6 +8,7 @@ import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
 import { openRentPaymentReportForm } from '../utils/rentPaymentReportForm.js';
 import { showToast } from '../utils/ui.js';
+import { renderHandoffLauncher, initHandoffLauncher } from './helper-handoff.js';
 
 const QUICK_ACTIONS = [
     { category: 'energy', funding: 'personal', label: '能源費', hint: '水、電、瓦斯等館務費用', icon: 'ph-lightning', tone: 'amber' },
@@ -246,6 +247,7 @@ export function renderHelperDashboard() {
                     <p class="helper-home-greeting-line" data-helper-greeting-line>${line}</p>
                 </div>
                 <div class="helper-home-hero-tools">
+                    ${renderHandoffLauncher()}
                     <a class="helper-duty-link" href="https://garbage-duty-euw.pages.dev/" target="_blank" rel="noopener noreferrer">
                         <span><i class="ph ph-trash"></i><strong>垃圾值日表</strong></span>
                         <i class="ph ph-arrow-up-right" aria-hidden="true"></i>
@@ -315,6 +317,7 @@ function bindCalendar(scope) {
 }
 
 export function initHelperDashboardActions(scope) {
+    const disposeHandoff = initHandoffLauncher(scope);
     scope.querySelectorAll('[data-helper-expense]').forEach(button => button.addEventListener('click', () => {
         if (button.disabled) {
             showToast('這個帳號尚未開放館務報帳權限', 'warning');
@@ -346,6 +349,7 @@ export function initHelperDashboardActions(scope) {
     window.addEventListener('focus', updateGreeting);
     void loadHelperDashboardData(scope);
     return () => {
+        disposeHandoff();
         window.clearInterval(greetingTimer);
         window.removeEventListener('focus', updateGreeting);
     };

@@ -121,6 +121,14 @@ export function renderSidebarForMode(mode = getMode()) {
         nav.innerHTML = buildManagedNavHtml();
     } else {
         if (originalNavHtml != null) nav.innerHTML = originalNavHtml;
+        if (window.__currentRole === 'owner') {
+            const workspace = nav.querySelector('[data-view="expenses"]');
+            if (workspace) {
+                workspace.dataset.label = '小幫手工作台';
+                workspace.querySelector('i').className = 'ph ph-chats-circle';
+                workspace.querySelector('.nav-label').textContent = '小幫手工作台';
+            }
+        }
     }
     if (isReadOnlyAdmin()) {
         nav.querySelectorAll('.nav-item').forEach(item => {
