@@ -12,6 +12,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; line-height: 1.55; }
+.signature-scroll-locked { overflow: hidden; overscroll-behavior: none; }
+.signature-scroll-locked body { position: fixed; top: var(--signature-scroll-top); inset-inline: 0; width: 100%; }
 h1 { margin: 0; line-height: 1.25; letter-spacing: -.015em; font-size: clamp(1.7rem, 6vw, 2.1rem); }
 p { margin: .6rem 0 0; }
 button, a, input { font-size: 1rem; }
@@ -65,13 +67,13 @@ h1[tabindex="-1"]:focus { outline: none; }
 .consent { display: flex; align-items: flex-start; min-height: 48px; gap: .7rem; padding: .85rem .7rem; margin: 1.1rem 0; background: var(--accent-light); border-radius: 8px; cursor: pointer; }
 .consent input { flex: 0 0 auto; width: 20px; height: 20px; margin: .15rem 0 0; accent-color: var(--accent); }
 .field-editor { width: min(calc(100vw - 1.5rem), 30rem); max-height: 90dvh; padding: 1rem; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
-.field-editor.signature-editor { width: min(calc(100vw - 1rem), 44rem); padding: clamp(.75rem, 3vw, 1.25rem); }
+.field-editor.signature-editor { width: min(calc(100vw - 1rem), 44rem); padding: clamp(.75rem, 3vw, 1.25rem); overscroll-behavior: contain; }
 .field-editor::backdrop { background: #25292380; }
 .field-editor h2 { margin: 0 0 .85rem; font-size: 1.12rem; }
 .field-editor input { display: block; width: 100%; min-height: 48px; padding: .55rem .7rem; border: 1px solid #9c9a8e; background: #fff; color: inherit; border-radius: 8px; font-family: inherit; font-size: 16px; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .4rem; margin-top: .8rem; }
 .dialog-actions .button { padding-inline: clamp(.45rem, 2.5vw, .9rem); }
-.signature-box { border: 1px solid #9c9a8e; border-radius: 9px; overflow: hidden; }
+.signature-box { border: 1px solid #9c9a8e; border-radius: 9px; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .signature-box canvas { display: block; width: 100%; height: clamp(145px, 27dvh, 215px); touch-action: none; cursor: crosshair; background: var(--paper); }
 .signature-footer { display: flex; justify-content: space-between; align-items: center; padding: 0 .6rem 0 .85rem; color: var(--muted); font-size: .8rem; }
 .message { color: var(--muted); padding-block: .3rem; }

@@ -17,8 +17,13 @@ const values = new Map();
 const visited = new Set();
 const pdfTasks = new Set();
 const strokes = [];
-let pointerId;
+const hasTouchEvents = 'ontouchstart' in window;
+const SIGNATURE_POINT_LIMIT = 1000;
+const SIGNATURE_STROKE_LIMIT = 40;
+let activeStroke;
 let pointCount = 0;
+let hasSignatureInk = false;
+let lockedScrollY;
 let signatureAspect;
 let activeField;
 let lastField;
@@ -250,9 +255,11 @@ function openEditor(field) {
     strokes.splice(0, strokes.length, ...(signature ? structuredClone(value?.strokes ?? []) : []));
     signatureAspect = signature ? value?.aspect : undefined;
     pointCount = strokes.reduce((sum, stroke) => sum + stroke.length, 0);
-    pointerId = undefined;
+    hasSignatureInk = Boolean(signature && value);
+    activeStroke = undefined;
     byId('field-next').hidden = !fields[fields.indexOf(field) + 1];
-    setFieldActions(signature && !pointCount);
+    setFieldActions(signature && !hasSignatureInk);
+    lockSignatureScroll(signature);
     if (!editor.open) editor.showModal();
     if (signature) {
         byId('field-cancel').focus({ preventScroll: true });
@@ -289,6 +296,21 @@ function setFieldActions(disabled) {
     byId('field-save').disabled = byId('field-next').disabled = disabled;
 }
 
+function lockSignatureScroll(locked) {
+    const root = document.documentElement;
+    if (locked && lockedScrollY === undefined) {
+        lockedScrollY = window.scrollY;
+        root.style.setProperty('--signature-scroll-top', `${-lockedScrollY}px`);
+        root.classList.add('signature-scroll-locked');
+    } else if (!locked && lockedScrollY !== undefined) {
+        const scrollY = lockedScrollY;
+        lockedScrollY = undefined;
+        root.classList.remove('signature-scroll-locked');
+        root.style.removeProperty('--signature-scroll-top');
+        window.scrollTo(0, scrollY);
+    }
+}
+
 function signatureFrame(rect) {
     signatureAspect ??= rect.width / rect.height;
     const height = Math.min(rect.height, rect.width / signatureAspect);
@@ -308,12 +330,19 @@ function paintSignature() {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, rect.width, rect.height);
     ctx.strokeStyle = '#142631';
+    ctx.fillStyle = ctx.strokeStyle;
     ctx.lineWidth = 2.3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const frame = signatureFrame(rect);
     for (const stroke of strokes) {
         ctx.beginPath();
+        if (stroke.length === 1) {
+            const [[x, y]] = stroke;
+            ctx.arc(frame.x + x * frame.width, frame.y + y * frame.height, ctx.lineWidth / 2, 0, Math.PI * 2);
+            ctx.fill();
+            continue;
+        }
         stroke.forEach(([x, y], index) => {
             if (index === 0) ctx.moveTo(frame.x + x * frame.width, frame.y + y * frame.height);
             else ctx.lineTo(frame.x + x * frame.width, frame.y + y * frame.height);
@@ -322,45 +351,99 @@ function paintSignature() {
     }
 }
 
-function appendPoint(event) {
-    if (pointCount >= 1000) return;
+let paintFrame = 0;
+function scheduleSignaturePaint() {
+    if (paintFrame) return;
+    paintFrame = requestAnimationFrame(() => {
+        paintFrame = 0;
+        paintSignature();
+    });
+}
+
+function appendPoint(event, final = false) {
+    if (pointCount >= SIGNATURE_POINT_LIMIT) return;
     const rect = pad.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const frame = signatureFrame(rect);
     const scale = value => Math.round(Math.max(0, Math.min(1, value)) * 10000) / 10000;
     const point = [scale((event.clientX - rect.left - frame.x) / frame.width), scale((event.clientY - rect.top - frame.y) / frame.height)];
     const stroke = strokes.at(-1);
     const previous = stroke.at(-1);
-    if (previous && Math.hypot(previous[0] - point[0], previous[1] - point[1]) < .008) return;
+    if (previous) {
+        const distance = Math.hypot(previous[0] - point[0], previous[1] - point[1]);
+        if (!distance || (!final && distance < .008)) return;
+        if (distance >= .008) hasSignatureInk = true;
+    }
     stroke.push(point);
     pointCount++;
-    paintSignature();
+    scheduleSignaturePaint();
+}
+
+function startStroke(source, id, point) {
+    if (!editor.open || activeField?.kind !== 'signature' || activeStroke
+        || strokes.length >= SIGNATURE_STROKE_LIMIT || pointCount > SIGNATURE_POINT_LIMIT - 2) return false;
+    activeStroke = { source, id };
+    strokes.push([]);
+    setFieldActions(true);
+    appendPoint(point);
+    return true;
+}
+
+function finishStroke(point) {
+    if (point) appendPoint(point, true);
+    activeStroke = undefined;
+    const last = strokes.at(-1);
+    if (point && last.length === 1) {
+        // 點筆用極短的圓頭線保留，沿用 PDF 所需的兩點格式。
+        const [[x, y]] = last;
+        last.push([x < .999 ? x + .001 : x - .001, y]);
+        pointCount++;
+    } else if (last.length < 2) {
+        pointCount -= strokes.pop().length;
+    }
+    scheduleSignaturePaint();
+    setFieldActions(!hasSignatureInk);
 }
 
 pad.addEventListener('pointerdown', event => {
-    if (pointerId != null || event.button !== 0 || strokes.length >= 40 || pointCount >= 998) return;
-    pointerId = event.pointerId;
-    pad.setPointerCapture(pointerId);
-    strokes.push([]);
-    setFieldActions(true);
-    appendPoint(event);
+    if ((event.pointerType === 'touch' && hasTouchEvents) || event.button !== 0) return;
+    if (startStroke('pointer', event.pointerId, event)) pad.setPointerCapture(event.pointerId);
 });
 pad.addEventListener('pointermove', event => {
-    if (event.pointerId === pointerId) appendPoint(event);
+    if (activeStroke?.source === 'pointer' && activeStroke.id === event.pointerId) appendPoint(event);
 });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     pad.addEventListener(type, event => {
-        if (event.pointerId !== pointerId) return;
-        if (type === 'pointerup') appendPoint(event);
-        pointerId = undefined;
-        if (strokes.at(-1).length < 2) pointCount -= strokes.pop().length;
-        setFieldActions(!pointCount);
+        if (activeStroke?.source !== 'pointer' || activeStroke.id !== event.pointerId) return;
+        finishStroke(type === 'pointerup' ? event : null);
+    });
+}
+
+// 直接追蹤每次觸碰的 identifier，並在瀏覽器接管手勢前禁止捲動。
+pad.addEventListener('touchstart', event => {
+    if (event.cancelable) event.preventDefault();
+    const touch = event.changedTouches[0];
+    if (touch) startStroke('touch', touch.identifier, touch);
+}, { passive: false });
+byId('ink-editor').addEventListener('touchmove', event => {
+    if (event.cancelable) event.preventDefault();
+    if (activeStroke?.source !== 'touch') return;
+    const touch = Array.from(event.changedTouches).find(point => point.identifier === activeStroke.id);
+    if (touch) appendPoint(touch);
+}, { passive: false });
+for (const type of ['touchend', 'touchcancel']) {
+    pad.addEventListener(type, event => {
+        if (activeStroke?.source !== 'touch') return;
+        const touch = Array.from(event.changedTouches).find(point => point.identifier === activeStroke.id);
+        if (touch) finishStroke(type === 'touchend' ? touch : null);
     });
 }
 window.addEventListener('resize', paintSignature);
 byId('clear').addEventListener('click', () => {
-    if (pointerId != null) return;
+    if (activeStroke) return;
     strokes.length = 0;
     pointCount = 0;
+    hasSignatureInk = false;
     signatureAspect = undefined;
     paintSignature();
     setFieldActions(true);
@@ -370,7 +453,7 @@ input.addEventListener('input', () => input.setCustomValidity(''));
 byId('field-form').addEventListener('submit', event => {
     event.preventDefault();
     const field = activeField;
-    if (!field || byId('field-save').disabled || pointerId != null) return;
+    if (!field || byId('field-save').disabled || activeStroke) return;
     const value = field.kind === 'signature' ? { aspect: signatureAspect, strokes: structuredClone(strokes) } : input.value.trim();
     if (field.kind !== 'signature') {
         input.setCustomValidity('');
@@ -395,6 +478,8 @@ byId('field-form').addEventListener('submit', event => {
 });
 editor.addEventListener('close', () => {
     if (editor.open) return;
+    lockSignatureScroll(false);
+    activeStroke = undefined;
     activeField = undefined;
     input.value = '';
     strokes.length = 0;
