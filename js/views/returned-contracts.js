@@ -1,14 +1,15 @@
-import { mockData } from '../data.js';
+import { getSortedBuildings, mockData } from '../data.js';
 import { supabase } from '../supabase.js';
 import { getMode } from '../utils/appMode.js';
-import { filterContractsByMode } from '../utils/modeFilter.js';
+import { currentModeBuildingIdSet, filterContractsByMode } from '../utils/modeFilter.js';
 import { escapeHtml as esc } from '../utils/escape.js';
 import { resolveSignedPdfUrl } from '../utils/line.js';
+import { browseReturnedContracts, buildReturnedContractRows } from '../utils/returnedContracts.js';
 import { openModal, showToast } from '../utils/ui.js';
 
 const STATUSES = {
     pending: ['待確認', 'warning'],
-    approved: ['已歸檔', 'success'],
+    approved: ['歸檔成功', 'success'],
     rejected: ['已退回', 'danger'],
     ignored: ['已略過', 'muted'],
     expired: ['已逾期', 'muted']
@@ -32,36 +33,13 @@ async function loadSubmissions() {
     }
 }
 
-function buildReturnedContractRows(submissions, contracts) {
-    const contractById = new Map(contracts.map(contract => [contract.id, contract]));
-    const approvedPaths = new Set();
-    const rows = [];
-    for (const submission of submissions) {
-        const contract = contractById.get(submission.contract_id);
-        if (!contract) continue;
-        const status = submission.status === 'rejected' && submission.review_note?.includes('略過不處理')
-            ? 'ignored' : submission.status;
-        const path = status === 'approved' ? submission.final_storage_path
-            : status === 'pending' ? submission.storage_path : null;
-        if (status === 'approved' && path) approvedPaths.add(JSON.stringify([contract.id, path]));
-        rows.push({
-            contract, status, path, submittedAt: submission.submitted_at,
-            name: submission.original_file_name || '簽署檔',
-            source: submission.storage_path?.split('/').at(-1).startsWith('online_') ? '電子簽名' : 'LINE 回傳'
-        });
-    }
-    for (const contract of contracts) {
-        const path = contract.signedFileUrl;
-        if (!path || path === 'MANUAL_MARKED' || approvedPaths.has(JSON.stringify([contract.id, path]))) continue;
-        rows.push({ contract, status: 'approved', path, name: '簽署檔', source: '既有簽署檔' });
-    }
-    return rows;
-}
-
 function renderEntry(row, index) {
-    const { contract, status, path, submittedAt, name, source } = row;
-    const [label, color] = STATUSES[status];
-    const time = submittedAt ? dateTime.format(new Date(submittedAt)) : '回傳時間未記錄';
+    const { contract, status, path, submittedAt, name, source, buildingName } = row;
+    const [label, color] = STATUSES[status] || ['狀態未記錄', 'muted'];
+    const submittedTime = Date.parse(submittedAt || '');
+    const time = Number.isFinite(submittedTime) ? dateTime.format(submittedTime) : '回傳時間未記錄';
+    const propertyName = contract.propertyName?.replace('聚空間 - ', '') || '';
+    const location = [propertyName.includes(buildingName) ? '' : buildingName, propertyName].filter(Boolean).join(' · ');
     return `
         <article class="signature-review-item">
             <div class="signature-review-file-icon"><i class="ph ph-file-text" aria-hidden="true"></i></div>
@@ -72,7 +50,7 @@ function renderEntry(row, index) {
                     <span class="status-badge ${color}">${label}</span>
                 </div>
                 <div class="signature-review-meta">
-                    <span>${esc(contract.propertyName?.replace('聚空間 - ', '') || '物件未記錄')}</span>
+                    <span>${esc(location)}</span>
                     <span>${source} · ${esc(time)}</span>
                     <span class="returned-contract-filename">${esc(name)}</span>
                 </div>
@@ -93,6 +71,15 @@ export function openReturnedContracts() {
         bodyHtml: `
             <div class="returned-contract-filters">
                 <input type="search" class="form-input" data-returned-search aria-label="搜尋回傳合約" placeholder="搜尋合約編號、租客或館別">
+                <select class="form-input" data-returned-sort aria-label="回傳合約排序">
+                    <option value="newest">最新回傳優先</option>
+                    <option value="oldest">最舊回傳優先</option>
+                    <option value="building">依館別排序</option>
+                    <option value="archived">歸檔成功優先</option>
+                </select>
+                <select class="form-input" data-returned-building aria-label="回傳合約館別">
+                    <option value="">全部館別</option>
+                </select>
                 <select class="form-input" data-returned-status aria-label="回傳合約狀態">
                     <option value="">全部狀態</option>
                     ${Object.entries(STATUSES).map(([key, [label]]) => `<option value="${key}">${label}</option>`).join('')}
@@ -104,6 +91,8 @@ export function openReturnedContracts() {
             <button type="button" class="btn btn-outline returned-contract-more" data-returned-more hidden>顯示更多</button>`,
         onMount(overlay) {
             const search = overlay.querySelector('[data-returned-search]');
+            const sort = overlay.querySelector('[data-returned-sort]');
+            const building = overlay.querySelector('[data-returned-building]');
             const status = overlay.querySelector('[data-returned-status]');
             const reloadButton = overlay.querySelector('[data-returned-reload]');
             const count = overlay.querySelector('[data-returned-count]');
@@ -119,10 +108,9 @@ export function openReturnedContracts() {
 
             function render() {
                 if (!ready || !canDisplay()) return;
-                const phrase = search.value.trim().toLowerCase();
-                const filtered = rows.filter(({ contract, status: rowStatus, name }) =>
-                    (!status.value || rowStatus === status.value)
-                    && [contract.id, contract.tenant, contract.propertyName, name].join(' ').toLowerCase().includes(phrase));
+                const filtered = browseReturnedContracts(rows, {
+                    search: search.value, status: status.value, buildingId: building.value, sort: sort.value
+                });
                 shown = filtered.slice(0, limit);
                 count.textContent = `共 ${filtered.length} 筆`;
                 list.innerHTML = shown.length ? shown.map(renderEntry).join('') : '<p>沒有符合條件的回傳合約。</p>';
@@ -138,7 +126,17 @@ export function openReturnedContracts() {
                 try {
                     const submissions = await loadSubmissions();
                     if (!canDisplay()) return;
-                    rows = buildReturnedContractRows(submissions, filterContractsByMode(mockData.contracts, mode));
+                    const allowed = currentModeBuildingIdSet(mode);
+                    const buildings = getSortedBuildings().filter(item => allowed.has(item.id));
+                    rows = buildReturnedContractRows(submissions, filterContractsByMode(mockData.contracts, mode), {
+                        buildings, properties: mockData.properties
+                    });
+                    const previousBuilding = building.value;
+                    const buildingsWithReturns = new Map(rows.map(row => [row.buildingId, row]));
+                    const options = [...buildingsWithReturns.values()].sort((a, b) => a.buildingOrder - b.buildingOrder);
+                    building.replaceChildren(new Option('全部館別', ''),
+                        ...options.map(row => new Option(row.buildingName, row.buildingId)));
+                    if (buildingsWithReturns.has(previousBuilding)) building.value = previousBuilding;
                     ready = true;
                     render();
                 } catch (error) {
@@ -154,6 +152,8 @@ export function openReturnedContracts() {
                 render();
             }
             search.addEventListener('input', resetFilter);
+            sort.addEventListener('change', resetFilter);
+            building.addEventListener('change', resetFilter);
             status.addEventListener('change', resetFilter);
             more.addEventListener('click', () => { limit += pageSize; render(); });
             reloadButton.addEventListener('click', reload);

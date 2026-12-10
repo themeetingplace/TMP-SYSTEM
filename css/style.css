@@ -5116,9 +5116,10 @@ body[data-role="helper"] .rent-report-action { display: inline-flex !important; 
 
 .returned-contract-filters {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(7.5rem, auto) auto;
+    grid-template-columns: minmax(10rem, 1.6fr) repeat(3, minmax(0, 1fr)) auto;
     gap: 0.5rem;
 }
+.returned-contract-filters .form-input { min-width: 0; }
 .returned-contract-filename { overflow-wrap: anywhere; }
 .returned-contract-more { margin-top: 0.75rem; }
 .returned-contract-more[hidden] { display: none; }
@@ -5130,7 +5131,7 @@ body[data-role="helper"] .rent-report-action { display: inline-flex !important; 
     .signature-review-item { grid-template-columns: auto minmax(0, 1fr); }
     .signature-review-actions { grid-column: 1 / -1; justify-content: stretch; }
     .signature-review-actions .btn { flex: 1 1 auto; }
-    .returned-contract-filters { grid-template-columns: minmax(0, 1fr) auto; }
+    .returned-contract-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .returned-contract-filters input { grid-column: 1 / -1; }
 }
 .tenant-payment-cell {
