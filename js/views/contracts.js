@@ -594,7 +594,7 @@ function renewIntentBadge(contract) {
     const map = {
         asking:  { text: '⏳ 已問', cls: 'warning',  title: contract.renewAskedAt ? `已詢問於 ${contract.renewAskedAt.slice(0, 10)}` : '已詢問，等待回覆' },
         renew:   { text: '✅ 要續', cls: 'success',  title: '租客已表達續租意願' },
-        decline: { text: '❌ 不續', cls: 'danger',   title: '租客已表達不續租' },
+        decline: { text: '❌ 不續', cls: 'danger',   title: '此合約已記錄為不續住' },
         inquiry: { text: '❓ 有問題', cls: 'info',   title: '租客有問題，需聯絡' }
     };
     const m = map[intent];
@@ -2288,6 +2288,39 @@ export function confirmSnooze(id) {
     });
 }
 
+async function markRenewalDeclined(id, expectedIntent) {
+    if (window.__currentRole !== 'owner') throw new Error('此操作需要 Owner 權限');
+    if (dirtyRows.contracts.has(id)) {
+        await (await import('../sync.js')).pushAll();
+    }
+    const contract = filterContractsByMode(mockData.contracts).find(item => item.id === id);
+    if (!contract || dirtyRows.contracts.has(id) || contract.renewalState !== 'active'
+        || contract.pendingTerminationDate || hasContractRenewed(contract, mockData.contracts)) {
+        throw new Error('合約狀態已有變動，請重新開啟清單後確認');
+    }
+    if (contract.renewIntent === 'decline') return contract;
+    if ((contract.renewIntent ?? null) !== (expectedIntent ?? null)) {
+        throw new Error('續租意願已有變動，請重新開啟清單後確認');
+    }
+
+    const write = supabase.from('contracts')
+        .update({ renew_intent: 'decline', renew_response_at: new Date().toISOString() })
+        .eq('id', id)
+        .eq('renewal_state', 'active')
+        .is('pending_termination_date', null);
+    const matching = contract.renewIntent == null
+        ? write.is('renew_intent', null) : write.eq('renew_intent', contract.renewIntent);
+    const { data, error } = await matching.select('renew_intent,renew_response_at').maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('雲端合約狀態已有變動，請重新開啟清單後確認');
+    const local = mockData.contracts.find(item => item.id === id);
+    if (local) {
+        local.renewIntent = data.renew_intent;
+        local.renewResponseAt = data.renew_response_at;
+    }
+    return { ...contract, renewIntent: data.renew_intent, renewResponseAt: data.renew_response_at };
+}
+
 export function initContractActions(scope) {
     initSignatureReviewQueue(scope);
     scope.querySelector('#btn-returned-contracts')?.addEventListener('click', openReturnedContracts);
@@ -2336,21 +2369,35 @@ export function initContractActions(scope) {
             return { c, hasLine, askedRecently, daysLeft, tenantId: t?.id, successor, isRenewed };
         }).sort((a, b) => a.daysLeft - b.daysLeft);
 
-        const rowsHtml = enriched.map(({ c, hasLine, askedRecently, daysLeft, successor, isRenewed }) => {
+        const canSendAsk = ({ c, hasLine, isRenewed }) => hasLine && !isRenewed
+            && !c.pendingTerminationDate && !['renew', 'decline'].includes(c.renewIntent);
+        const renderStatus = ({ c, hasLine, askedRecently, successor, isRenewed }) => {
             const badges = [];
             const renewalTitle = successor
                 ? `已建立接續合約 ${successor.id}（${successor.startDate || '—'} ~ ${successor.endDate || '—'}）`
                 : '此合約已標記為已續約';
-            badges.push(isRenewed
-                ? `<span class="renewal-state-stamp renewal-state-stamp--done" title="${escapeAttr(renewalTitle)}"><i class="ph ph-check-circle"></i> 已續約</span>`
-                : '<span class="renewal-state-stamp renewal-state-stamp--open"><i class="ph ph-clock"></i> 尚未續約</span>');
+            if (isRenewed) {
+                badges.push(`<span class="renewal-state-stamp renewal-state-stamp--done" title="${escapeAttr(renewalTitle)}"><i class="ph ph-check-circle"></i> 已續約</span>`);
+            } else if (c.renewIntent === 'decline') {
+                badges.push('<span class="status-badge danger" style="font-size: var(--text-2xs);">不續住</span>');
+            } else if (c.pendingTerminationDate) {
+                badges.push('<span class="status-badge warning" style="font-size: var(--text-2xs);">已排定退租</span>');
+            } else {
+                badges.push('<span class="renewal-state-stamp renewal-state-stamp--open"><i class="ph ph-clock"></i> 尚未續約</span>');
+                if (window.__currentRole === 'owner') {
+                    badges.push(`<button type="button" class="btn btn-outline" data-mark-no-renewal aria-label="標記 ${escapeAttr(c.id)} 不續住" style="padding: 0.15rem 0.45rem; font-size: var(--text-xs); white-space: nowrap;">標記不續住</button>`);
+                }
+            }
             if (!hasLine) badges.push('<span class="status-badge danger" style="font-size: var(--text-2xs);">未綁 LINE</span>');
             if (askedRecently) badges.push('<span class="status-badge warning" style="font-size: var(--text-2xs);">5天內問過</span>');
             if (c.renewIntent === 'renew') badges.push('<span class="status-badge success" style="font-size: var(--text-2xs);">已回續租</span>');
-            if (c.renewIntent === 'decline') badges.push('<span class="status-badge info" style="font-size: var(--text-2xs);">已回不續</span>');
+            return badges.join(' ');
+        };
+        const rowsHtml = enriched.map(entry => {
+            const { c, daysLeft, isRenewed } = entry;
             const propShort = String(c.propertyName || '').replace('聚空間 - ', '');
-            const disabled = isRenewed || !hasLine || c.renewIntent === 'renew' || c.renewIntent === 'decline';
-            const defaultChecked = !disabled && !askedRecently;
+            const disabled = !canSendAsk(entry);
+            const defaultChecked = !disabled && !entry.askedRecently;
             return `
                 <tr data-row-cid="${escapeAttr(c.id)}" class="${isRenewed ? 'renewal-ask-row--renewed' : ''}">
                     <td style="padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border-color); text-align: center;">
@@ -2362,15 +2409,19 @@ export function initContractActions(scope) {
                     <td style="padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border-color); font-size: var(--text-xs); color: var(--text-muted);">
                         ${c.endDate || '—'} <span style="color: ${daysLeft <= 7 ? 'var(--color-warning)' : 'var(--text-muted)'}; font-weight: ${daysLeft <= 7 ? '600' : '400'};">(${daysLeft} 天後)</span>
                     </td>
-                    <td style="padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border-color); font-size: var(--text-xs);">
-                        ${badges.join(' ') || '<span style="color:var(--text-muted);">—</span>'}
+                    <td data-ask-status style="padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border-color); font-size: var(--text-xs);">
+                        ${renderStatus(entry)}
                     </td>
                 </tr>
             `;
         }).join('');
 
         const renewedCount = enriched.filter(x => x.isRenewed).length;
-        const defaultPickedCount = enriched.filter(x => !x.isRenewed && x.hasLine && !x.askedRecently && x.c.renewIntent !== 'renew' && x.c.renewIntent !== 'decline').length;
+        const defaultPickedCount = enriched.filter(x => canSendAsk(x) && !x.askedRecently).length;
+        const entriesById = new Map(enriched.map(entry => [entry.c.id, entry]));
+        let askOverlay;
+        let savingDecline = false;
+        let sending = false;
 
         openConfirm({
             title: '📮 詢問續租意願 — 選擇要發送的合約',
@@ -2380,7 +2431,7 @@ export function initContractActions(scope) {
                 <div style="margin-bottom: 0.75rem; padding: 0.65rem 0.8rem; background: var(--bg-secondary); border-radius: 6px; border-left: 3px solid var(--color-primary); font-size: var(--text-sm); line-height: 1.5;">
                     <div><strong>14 天內到期</strong>的合約共 <strong style="color: var(--color-primary);">${enriched.length}</strong> 筆${renewedCount > 0 ? `，其中 <strong style="color: var(--color-success);">${renewedCount}</strong> 筆已續約` : ''}。</div>
                     <div style="font-size: var(--text-xs); color: var(--text-muted); margin-top: 0.25rem;">
-                        預設打勾：已綁 LINE＋5 天內未問過＋尚未表態（${defaultPickedCount} 筆）。已續約資料只供確認，不會再次發送。
+                        預設勾選已綁 LINE、5 天內未問過且尚未表態的合約。已續約及不續住的合約會從發送名單排除。
                     </div>
                 </div>
                 <div class="search-bar" style="margin-bottom: 0.5rem; width: 100%;">
@@ -2409,6 +2460,7 @@ export function initContractActions(scope) {
                 </div>
             `,
             onMount: (overlay) => {
+                askOverlay = overlay;
                 const checks = () => overlay.querySelectorAll('.ask-pick:not(:disabled)');
                 const countEl = overlay.querySelector('#ask-count');
                 const confirmBtn = overlay.querySelector('[data-action="confirm"]');
@@ -2417,11 +2469,44 @@ export function initContractActions(scope) {
                     if (countEl) countEl.textContent = `已選 ${picked} 筆`;
                     if (confirmBtn) {
                         confirmBtn.textContent = picked === 0 ? '沒選就沒發' : `🚀 發送給 ${picked} 位租客`;
-                        confirmBtn.disabled = (picked === 0);
+                        confirmBtn.disabled = picked === 0 || savingDecline || sending;
                     }
                 };
                 overlay.addEventListener('change', (e) => {
                     if (e.target.classList?.contains('ask-pick')) updateCount();
+                });
+                overlay.addEventListener('click', (e) => {
+                    const button = e.target.closest('[data-mark-no-renewal]');
+                    if (!button || savingDecline || sending) return;
+                    const row = button.closest('[data-row-cid]');
+                    const entry = entriesById.get(row.dataset.rowCid);
+                    openConfirm({
+                        title: '標記不續住？',
+                        message: `將 <strong>${esc(entry.c.tenant)}</strong> 的合約 <strong>${esc(entry.c.id)}</strong> 標記為不續住，並停止發送這份合約的續租詢問。退租仍可另外安排。`,
+                        confirmLabel: '確認不續住',
+                        onConfirm: async () => {
+                            if (savingDecline || sending) return false;
+                            savingDecline = true;
+                            updateCount();
+                            try {
+                                entry.c = await markRenewalDeclined(entry.c.id, entry.c.renewIntent);
+                                const check = row.querySelector('.ask-pick');
+                                check.checked = false;
+                                check.disabled = true;
+                                check.style.cursor = 'not-allowed';
+                                check.setAttribute('aria-label', '不續住，無需再次發送');
+                                row.querySelector('[data-ask-status]').innerHTML = renderStatus(entry);
+                                refreshView();
+                                showToast(`${entry.c.id} 已標記不續住`, 'success');
+                            } catch (error) {
+                                showToast(`標記失敗：${error.message}`, 'danger');
+                                return false;
+                            } finally {
+                                savingDecline = false;
+                                updateCount();
+                            }
+                        }
+                    });
                 });
                 overlay.querySelector('#ask-select-all')?.addEventListener('click', () => {
                     checks().forEach(c => { c.checked = true; }); updateCount();
@@ -2439,15 +2524,14 @@ export function initContractActions(scope) {
                 updateCount();
             },
             onConfirm: async () => {
-                // 只掃還開著的 modal 內的 checkbox
-                const openOverlay = document.querySelector('.modal-overlay:not(.is-closing)');
-                const picked = openOverlay
-                    ? Array.from(openOverlay.querySelectorAll('.ask-pick')).filter(c => c.checked && !c.disabled).map(c => c.dataset.cid)
-                    : [];
+                if (savingDecline || sending) return false;
+                const picked = Array.from(askOverlay.querySelectorAll('.ask-pick:checked:not(:disabled)'), c => c.dataset.cid);
                 if (picked.length === 0) {
                     showToast('沒選任何合約, 未發送', 'info');
                     return;
                 }
+                sending = true;
+                askOverlay.querySelector('[data-action="confirm"]').disabled = true;
                 showToast(`發送 ${picked.length} 筆中…`, 'info', 2000);
                 try {
                     const result = await triggerRenewalPoll({ daysAhead: 14, contractIds: picked, force: true });

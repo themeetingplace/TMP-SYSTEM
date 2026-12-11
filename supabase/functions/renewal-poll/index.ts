@@ -137,6 +137,8 @@ serve(async (req) => {
             .from('contracts')
             .select('*')
             .eq('renewal_state', 'active')
+            .is('pending_termination_date', null)
+            .or('renew_intent.is.null,renew_intent.not.in.(renew,decline)')
             .gte('end_date', todayIso)
             .lte('end_date', cutoff);
         if (cErr) throw cErr;
@@ -191,7 +193,10 @@ serve(async (req) => {
                 await supabase.from('contracts').update({
                     renew_intent: 'asking',
                     renew_asked_at: new Date().toISOString()
-                }).eq('id', c.id);
+                }).eq('id', c.id)
+                    .eq('renewal_state', 'active')
+                    .is('pending_termination_date', null)
+                    .or('renew_intent.is.null,renew_intent.not.in.(renew,decline)');
                 // log to line_messages
                 await supabase.from('line_messages').insert({
                     line_user_id: tenant.line_user_id,
