@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+    buildExpenseBuildingReport,
     expenseClaimMatchesFilter,
     expenseClaimStatusMeta,
     expenseReviewerActions
@@ -27,5 +28,22 @@ assert.equal(expenseClaimMatchesFilter(personalApproved, 'action'), true);
 assert.equal(expenseClaimMatchesFilter(personalSubmitted, 'pending'), true);
 assert.equal(expenseClaimMatchesFilter(personalApproved, 'pending'), true);
 assert.equal(expenseClaimMatchesFilter({ ...personalApproved, status: 'reimbursed' }, 'completed'), true);
+
+const report = buildExpenseBuildingReport([
+    { ...personalSubmitted, id: 'pending', buildingId: 'A', amount: 800, expenseDate: '2026-12-10', submittedAt: '2027-01-01' },
+    { ...personalApproved, id: 'rejected', buildingId: 'A', status: 'rejected', amount: 900, expenseDate: '2026-12-12' },
+    { ...personalApproved, id: 'deducted', buildingId: 'A', status: 'reimbursed', settlementMethod: 'rent_deduction', amount: 300, expenseDate: '2026-12-01' },
+    { ...pettyApproved, id: 'petty', buildingId: 'B', amount: 100, expenseDate: '2026-12-11' },
+    { ...incomeApproved, id: 'income', buildingId: 'B', amount: 500, expenseDate: '2026-12-11' },
+    { ...personalSubmitted, id: 'old', buildingId: 'B', amount: 250, expenseDate: '2026-11-15' },
+    { ...personalSubmitted, id: 'other-mode', buildingId: 'C', amount: 9999, expenseDate: '2026-12-13' }
+], ['A', 'B', 'D'], '2026-12');
+assert.deepEqual(report.all.rows.map(row => row.id), ['rejected', 'petty', 'income', 'pending', 'deducted']);
+assert.deepEqual(report.all.summary, { expenses: 1200, outstandingPersonal: 800, pettySpent: 100, pettyIncome: 500 });
+assert.deepEqual(report.byBuilding.get('A').summary, { expenses: 1100, outstandingPersonal: 800, pettySpent: 0, pettyIncome: 0 });
+assert.deepEqual(report.byBuilding.get('B').rows.map(row => row.id), ['petty', 'income']);
+assert.deepEqual(report.byBuilding.get('D').rows, []);
+assert.equal(report.byBuilding.has('C'), false);
+assert.equal(buildExpenseBuildingReport([{ ...personalSubmitted, buildingId: 'A', amount: 10 }], ['A'], '').all.summary.expenses, 10);
 
 console.log('expense claim workflow regression checks passed');

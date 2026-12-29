@@ -39,3 +39,34 @@ export function expenseClaimMatchesFilter(claim, filter) {
     if (filter === 'pending') return stage === 'review' || stage === 'action';
     return stage === filter;
 }
+
+function summarizeExpenseReport(rows) {
+    const summary = { expenses: 0, outstandingPersonal: 0, pettySpent: 0, pettyIncome: 0 };
+    for (const claim of rows) {
+        if (claim.status === 'rejected') continue;
+        if (isExpenseIncome(claim)) {
+            summary.pettyIncome += claim.amount;
+            continue;
+        }
+        summary.expenses += claim.amount;
+        if (claim.fundingSource === 'petty_cash') summary.pettySpent += claim.amount;
+        if (claim.fundingSource === 'personal' && ['submitted', 'approved'].includes(claim.status)) {
+            summary.outstandingPersonal += claim.amount;
+        }
+    }
+    return summary;
+}
+
+export function buildExpenseBuildingReport(claims, buildingIds, month) {
+    const byBuilding = new Map(buildingIds.map(id => [id, []]));
+    const rows = claims.filter(claim =>
+        byBuilding.has(claim.buildingId) && (!month || claim.expenseDate?.slice(0, 7) === month)
+    ).sort((a, b) => (b.expenseDate || '').localeCompare(a.expenseDate || ''));
+    for (const claim of rows) byBuilding.get(claim.buildingId).push(claim);
+    return {
+        all: { rows, summary: summarizeExpenseReport(rows) },
+        byBuilding: new Map([...byBuilding].map(([id, buildingRows]) => [
+            id, { rows: buildingRows, summary: summarizeExpenseReport(buildingRows) }
+        ]))
+    };
+}

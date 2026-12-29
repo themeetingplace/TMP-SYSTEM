@@ -204,9 +204,20 @@ export function renderUnsettled() {
 
         const searchText = [inv.id, inv.type, inv.tenant || '', inv.contractId || '', buildingName(inv.buildingId), inv.bankLast5 || '', contractPeriod.label].join(' ').toLowerCase();
 
+        const reportMethod = helperReport?.paymentMethod === 'cash_deposit' ? '無摺存款'
+            : helperReport?.paymentMethod === 'transfer' ? '匯款' : '其他';
         // 末 5 碼徽章
         const bankBadge = helperReport
-            ? `<div class="bank-last5-badge pending helper-payment-report-badge"><i class="ph ph-hand-coins"></i><span>小幫手回報</span><strong>${moneyAmount(helperReport.amount)}</strong><small>${escapeHtml(helperReport.paymentDate || '')} · ${helperReport.paymentMethod === 'cash_deposit' ? '無摺存款' : helperReport.paymentMethod === 'transfer' ? '匯款' : '其他'}</small></div>`
+            ? `<div class="bank-last5-badge pending helper-payment-report-badge">
+                   <div class="helper-payment-report-summary">
+                       <span><i class="ph ph-hand-coins" aria-hidden="true"></i> 小幫手回報</span>
+                       <strong>${moneyAmount(helperReport.amount)}</strong>
+                   </div>
+                   <small class="helper-payment-report-details">
+                       <span>${escapeHtml(helperReport.paymentDate || '未填日期')}</span>
+                       <span>${reportMethod}</span>
+                   </small>
+               </div>`
             : inv.bankLast5
             ? `<div class="bank-last5-badge ${inv.bankVerified ? 'verified' : 'pending'}">
                    <i class="ph ${inv.bankVerified ? 'ph-check-circle' : 'ph-warning'}"></i>
@@ -296,7 +307,7 @@ export function renderUnsettled() {
                         ${overdue ? '<span class="status-badge danger" style="font-size: var(--text-2xs); align-self: flex-start; margin-top: 2px;">逾期</span>' : ''}
                     </div>
                 </td>
-                <td>${bankBadge}</td>
+                <td${helperReport ? ' class="helper-payment-report-cell"' : ''}>${bankBadge}</td>
                 <td>
                     ${desktopActions}
                 </td>
