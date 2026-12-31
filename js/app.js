@@ -92,12 +92,16 @@ function renderHelperWorkspace() {
 }
 
 function initHelperWorkspace(scope) {
-    void initExpensesActions(scope);
-    if (window.__currentRole !== 'owner') return;
+    const disposeExpenses = initExpensesActions(scope);
+    if (window.__currentRole !== 'owner') return disposeExpenses;
 
     const openOnMount = window.location.hash === '#expenses/handoff';
     if (openOnMount) window.history.replaceState(window.history.state, '', '#expenses');
-    return initHandoffLauncher(scope, { openOnMount });
+    const disposeHandoff = initHandoffLauncher(scope, { openOnMount });
+    return () => {
+        disposeExpenses();
+        disposeHandoff?.();
+    };
 }
 
 const routes = {

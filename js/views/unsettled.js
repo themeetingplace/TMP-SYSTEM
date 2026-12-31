@@ -4,13 +4,13 @@
 import { mockData, store, isUnsettled, ensureContractInvoices, previewContractInvoices, getSortedBuildings, deriveInvoiceStatus } from '../data.js';
 import { openFormModal, openModal, openConfirm, showToast, refreshView, initFinalReceivable } from '../utils/ui.js';
 import { renderFinanceSubTabs } from '../utils/financeSubTabs.js';
-import { escapeHtml } from '../utils/escape.js';
+import { escapeHtml, escapeHtmlMultiline } from '../utils/escape.js';
 import { currentModeBuildingIdSet, filterInvoicesByMode } from '../utils/modeFilter.js';
 import { getMode } from '../utils/appMode.js';
 import { initAdjustmentsWidget } from '../utils/adjustmentsWidget.js';
 import { pushToTenant } from '../utils/line.js';
 import { sendContractToLine, buildAdjustmentValues, canSendLeaseForSigning } from './contracts.js';
-import { moneyAmount, moneyCell, adjustmentBadge } from '../utils/moneyDisplay.js';
+import { moneyAmount, moneyText, moneyCell, adjustmentBadge } from '../utils/moneyDisplay.js';
 import { rowAction, rowActionGroup } from '../utils/rowActions.js';
 import { emptyState } from '../utils/emptyState.js';
 import { settlementPreview } from '../utils/invoiceSettlement.js';
@@ -40,6 +40,12 @@ let rentReportsChannel = null;
 
 function pendingPaymentReport(invoiceId) {
     return rentPaymentReports.find(report => report.invoiceId === invoiceId && report.status === 'pending') || null;
+}
+
+function paymentReportMethodLabel(method) {
+    if (method === 'cash_deposit') return '無摺存款';
+    if (method === 'transfer') return '匯款';
+    return '其他';
 }
 
 async function loadRentPaymentReports() {
@@ -204,8 +210,6 @@ export function renderUnsettled() {
 
         const searchText = [inv.id, inv.type, inv.tenant || '', inv.contractId || '', buildingName(inv.buildingId), inv.bankLast5 || '', contractPeriod.label].join(' ').toLowerCase();
 
-        const reportMethod = helperReport?.paymentMethod === 'cash_deposit' ? '無摺存款'
-            : helperReport?.paymentMethod === 'transfer' ? '匯款' : '其他';
         // 末 5 碼徽章
         const bankBadge = helperReport
             ? `<div class="bank-last5-badge pending helper-payment-report-badge">
@@ -215,7 +219,7 @@ export function renderUnsettled() {
                    </div>
                    <small class="helper-payment-report-details">
                        <span>${escapeHtml(helperReport.paymentDate || '未填日期')}</span>
-                       <span>${reportMethod}</span>
+                       <span>${paymentReportMethodLabel(helperReport.paymentMethod)}</span>
                    </small>
                </div>`
             : inv.bankLast5
@@ -453,6 +457,11 @@ function showVerifyModal(id) {
     const inv = mockData.invoices.find(x => x.id === id);
     if (!inv) return;
     const helperReport = pendingPaymentReport(id);
+    const reportMethod = helperReport ? paymentReportMethodLabel(helperReport.paymentMethod) : '';
+    const reportedValue = helperReport ? `${reportMethod} · ${moneyText(helperReport.amount)}` : inv.bankLast5;
+    const reportedHint = helperReport
+        ? [`${helperReport.submittedByName || '小幫手'}回報 · 付款日 ${helperReport.paymentDate || '未填日期'}`, helperReport.note].filter(Boolean).join('\n')
+        : '對照銀行 App 用';
 
     const due = (inv.amount || 0) - (inv.discount || 0);
     const alreadyPaid = inv.paidAmount || 0;
@@ -462,7 +471,14 @@ function showVerifyModal(id) {
         title: helperReport ? '🛡 核對小幫手收款回報' : '🛡 核對結帳',
         maxWidth: 440,
         fields: [
-            { name: 'bankLast5_displayed', label: helperReport ? '小幫手回報內容' : '租客回報的末 5 碼', type: 'text', value: helperReport ? `${helperReport.paymentMethod === 'cash_deposit' ? '無摺存款' : helperReport.paymentMethod === 'transfer' ? '匯款' : '其他'} · ${moneyAmount(helperReport.amount)}` : inv.bankLast5, hint: helperReport ? `${helperReport.submittedByName || '小幫手'}於 ${helperReport.paymentDate || '未填日期'} 回報${helperReport.note ? ` · ${helperReport.note}` : ''}` : '對照銀行 App 用', span: 2 },
+            {
+                name: 'bankLast5_displayed',
+                label: helperReport ? '小幫手回報內容' : '租客回報的末 5 碼',
+                type: 'text',
+                value: escapeHtml(reportedValue),
+                hint: escapeHtmlMultiline(reportedHint),
+                span: 2
+            },
             { name: 'receivedAmount', label: '銀行 App 實際入帳金額', type: 'number', required: true, value: helperReport ? Math.min(helperReport.amount, remaining) : remaining, hint: `應收 $${due.toLocaleString()}${alreadyPaid > 0 ? ` · 已收 $${alreadyPaid.toLocaleString()} · 尚欠 $${remaining.toLocaleString()}` : ''}`, span: 2 },
             { name: 'paidDate', label: '入帳日', type: 'date', required: true, value: helperReport?.paymentDate || TODAY, span: 2 }
         ],
@@ -475,7 +491,7 @@ function showVerifyModal(id) {
                 displayed.style.backgroundColor = 'var(--color-background)';
                 displayed.style.cursor = 'not-allowed';
                 displayed.style.fontWeight = '700';
-                displayed.style.letterSpacing = '0.15em';
+                if (!helperReport) displayed.style.letterSpacing = '0.15em';
                 if (helperReport?.evidencePath) {
                     displayed.closest('.form-group')?.insertAdjacentHTML('beforeend', `<button type="button" class="btn btn-outline" data-open-helper-proof style="margin-top:0.55rem;"><i class="ph ph-file-image"></i> 開啟付款證明</button>`);
                     form.querySelector('[data-open-helper-proof]')?.addEventListener('click', () => openPaymentProof(helperReport));
@@ -497,7 +513,7 @@ function showVerifyModal(id) {
                 paidAmount: newPaidAmount,
                 paidDate: values.paidDate,
                 bankVerified: true,
-                ...(helperReport ? { paymentMethod: helperReport.paymentMethod === 'cash_deposit' ? '無摺存款' : helperReport.paymentMethod === 'transfer' ? '匯款' : '其他' } : {}),
+                ...(helperReport ? { paymentMethod: reportMethod } : {}),
                 status: deriveInvoiceStatus(patched)
             });
             if (helperReport) await confirmPaymentReport(helperReport.id);

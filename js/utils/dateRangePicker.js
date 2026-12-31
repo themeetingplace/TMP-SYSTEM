@@ -3,9 +3,9 @@
 
 import { RANGE_PRESETS, applyRangePreset, reportState } from '../views/report-state.js';
 
-export function renderRangePicker() {
-    const r = reportState.viewRange;
-    const presetLabel = (RANGE_PRESETS.find(p => p.key === r.preset)?.label) || '自訂區間';
+export function renderRangePicker(state = reportState, presets = RANGE_PRESETS) {
+    const r = state.viewRange;
+    const presetLabel = (presets.find(p => p.key === r.preset)?.label) || '自訂區間';
     return `
         <div class="range-picker">
             <div class="range-picker-presets">
@@ -15,7 +15,7 @@ export function renderRangePicker() {
                     <i class="ph ph-caret-down"></i>
                 </div>
                 <div class="range-picker-preset-panel" hidden>
-                    ${RANGE_PRESETS.map(p => `
+                    ${presets.map(p => `
                         <button type="button" class="rp-preset-option ${p.key === r.preset ? 'is-active' : ''}" data-preset="${p.key}">
                             ${p.label}
                         </button>
@@ -82,7 +82,7 @@ function attachFlatpickr(input, onChange, minDate) {
 }
 
 // 綁定事件 — 區間改變時呼叫 onChange()
-export function initRangePicker(scope, onChange) {
+export function initRangePicker(scope, onChange, state = reportState, presets = RANGE_PRESETS) {
     initGlobalDocClick();
     const root = scope.querySelector('.range-picker');
     if (!root) return;
@@ -105,7 +105,7 @@ export function initRangePicker(scope, onChange) {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const key = btn.dataset.preset;
-            applyRangePreset(key);
+            applyRangePreset(key, state, presets);
             panel.hidden = true;
             onChange?.();
         });
@@ -116,8 +116,8 @@ export function initRangePicker(scope, onChange) {
         const start = startInput.value;
         const end = endInput.value;
         if (!start || !end || end < start) return;
-        if (reportState.viewRange.start === start && reportState.viewRange.end === end) return;
-        reportState.viewRange = { start, end, preset: 'custom' };
+        if (state.viewRange.start === start && state.viewRange.end === end) return;
+        state.viewRange = { start, end, preset: 'custom' };
         // 等日期選擇器完成本次事件，再卸載舊的輸入欄位。
         queueMicrotask(() => { if (root.isConnected) onChange?.(); });
     }, draftStart);

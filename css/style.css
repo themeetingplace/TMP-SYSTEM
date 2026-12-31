@@ -4121,54 +4121,6 @@ body[data-role="admin"] :is(
 .expense-building-filter button:hover { border-color: var(--color-primary); color: var(--color-primary); }
 .expense-building-filter button.active { border-color: color-mix(in srgb, var(--color-primary) 55%, transparent); background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface)); color: var(--color-primary); font-weight: 700; }
 
-.expense-owner-tabs {
-    width: fit-content;
-    max-width: 100%;
-}
-
-.expense-report-month {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    white-space: nowrap;
-}
-
-.expense-report-month .form-input {
-    width: auto;
-    min-width: 0;
-}
-
-.expense-report-totals {
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-md);
-}
-
-.expense-report-summary {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--text-sm);
-}
-
-.expense-report-summary :is(th, td) {
-    padding: 0.6rem 0.85rem;
-    border-bottom: 1px solid var(--border-color);
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-
-.expense-report-summary th:first-child { text-align: left; }
-.expense-report-summary thead th { background: var(--bg-secondary); color: var(--text-secondary); }
-.expense-report-summary tbody tr:last-child > * { border-bottom: 0; }
-.expense-report-summary tr.is-selected {
-    background: color-mix(in srgb, var(--color-primary) 11%, var(--color-surface));
-    font-weight: 650;
-}
-.expense-report-summary tr.is-selected .btn { border-color: var(--color-primary); }
-.expense-report-note { margin: 0.65rem 0 0; color: var(--text-muted); font-size: var(--text-xs); }
-.expense-report-more { margin-top: 0.75rem; }
-.expense-report-detail-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.85rem; }
 .expense-receipt-caption { margin: 0 0 0.75rem; color: var(--text-secondary); }
 .expense-receipt-marker-list { display: grid; gap: 0.5rem; }
 .expense-receipt-marker {
@@ -4181,27 +4133,6 @@ body[data-role="admin"] :is(
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
-}
-
-@media (max-width: 600px) {
-    .expense-report-head { flex-wrap: wrap; align-items: flex-start; }
-    .expense-report-summary thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .expense-report-summary, .expense-report-summary tbody { display: block; }
-    .expense-report-summary tbody tr {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        padding: 0.55rem;
-        border-bottom: 1px solid var(--border-color);
-    }
-    .expense-report-summary tbody tr:last-child { border-bottom: 0; }
-    .expense-report-summary tbody :is(th, td) { padding: 0.3rem; border: 0; text-align: left; }
-    .expense-report-summary tbody th { grid-column: 1 / -1; }
-    .expense-report-summary td::before {
-        content: attr(data-label);
-        display: block;
-        color: var(--text-muted);
-        font-size: var(--text-xs);
-    }
 }
 
 .expense-empty {

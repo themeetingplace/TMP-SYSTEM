@@ -57,11 +57,11 @@ function summarizeExpenseReport(rows) {
     return summary;
 }
 
-export function buildExpenseBuildingReport(claims, buildingIds, month) {
+export function buildExpenseBuildingReport(claims, buildingIds, range) {
     const byBuilding = new Map(buildingIds.map(id => [id, []]));
-    const rows = claims.filter(claim =>
-        byBuilding.has(claim.buildingId) && (!month || claim.expenseDate?.slice(0, 7) === month)
-    ).sort((a, b) => (b.expenseDate || '').localeCompare(a.expenseDate || ''));
+    const rows = claims.filter(claim => byBuilding.has(claim.buildingId) && (
+        !range || (claim.expenseDate >= range.start && claim.expenseDate <= range.end)
+    )).sort((a, b) => (b.expenseDate || '').localeCompare(a.expenseDate || ''));
     for (const claim of rows) byBuilding.get(claim.buildingId).push(claim);
     return {
         all: { rows, summary: summarizeExpenseReport(rows) },

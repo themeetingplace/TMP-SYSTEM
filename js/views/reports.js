@@ -14,7 +14,11 @@ import {
 } from '../data.js';
 import { escapeHtml as esc } from '../utils/escape.js';
 import { refreshView, openModal } from '../utils/ui.js';
-import { renderRangePicker, initRangePicker } from '../utils/dateRangePicker.js';
+import { initRangePicker } from '../utils/dateRangePicker.js';
+import {
+    renderReportBuildingHeading, renderReportBuildingTabs, renderReportRangePicker,
+    renderReportStatTiles, renderReportTableCard, renderReportTabs
+} from '../utils/reportComponents.js';
 import { reportState, invoiceInRange, getRangeLabel } from './report-state.js';
 import { exportLandlordReport } from './report-export.js';
 import { exportAnalysisReport } from './analysis-export.js';
@@ -333,32 +337,7 @@ function computeMoveInOutTrend(building, endDate, monthCount = 6) {
 
 // 各館子標籤列 — Tab 2 / Tab 3 共用
 function renderBuildingSubTabs() {
-    const buildings = _modeBuildings();
-    const active = reportState.activeBuilding || 'all';
-    return `
-        <div class="bldg-subtab-row">
-            <button type="button" class="bldg-subtab ${active === 'all' ? 'is-active' : ''}" data-building-sub="all">
-                <i class="ph ph-stack"></i> 全館合計
-            </button>
-            ${buildings.map(b => `
-                <button type="button" class="bldg-subtab ${active === b.id ? 'is-active' : ''}" data-building-sub="${b.id}">
-                    ${b.name}
-                </button>
-            `).join('')}
-        </div>
-    `;
-}
-
-// 大數字 stat tile (Hero 樣式)
-function renderStatTile(opts) {
-    const { label, value, sub, accent, valueColor, iconClass } = opts;
-    return `
-        <div class="stat-tile" style="--accent: ${accent};">
-            <div class="stat-tile-label"><i class="ph ${iconClass}"></i> ${label}</div>
-            <div class="stat-tile-value" style="color: ${valueColor || 'var(--text-main)'};">$${value.toLocaleString()}</div>
-            ${sub ? `<div class="stat-tile-sub">${sub}</div>` : ''}
-        </div>
-    `;
+    return renderReportBuildingTabs(_modeBuildings(), reportState.activeBuilding || 'all');
 }
 
 // === 15 號結算明細 modal — 列出當日在住的每一份合約 (依館別/床位排) ===
@@ -938,30 +917,25 @@ function renderFinancialKpiTiles(agg) {
     const opexColor = agg.opexRatio <= 0.80 ? 'var(--color-success)'
         : agg.opexRatio <= 0.95 ? 'var(--color-warning-text)'
         : 'var(--color-danger)';
-    return `
-        <div class="stat-tile-grid">
-            <div class="stat-tile">
-                <div class="stat-tile-label"><i class="ph ph-trend-up"></i> NOI 淨營運收入</div>
-                <div class="stat-tile-value" style="color: ${agg.noi >= 0 ? 'var(--text-main)' : 'var(--color-danger)'};">${signedReportMoney(agg.noi)}</div>
-                <div class="stat-tile-sub">收 ${signedReportMoney(agg.inAll)} − 付 ${moneyAmount(agg.outAll)}</div>
-            </div>
-            <div class="stat-tile">
-                <div class="stat-tile-label"><i class="ph ph-chart-pie-slice"></i> 毛利率</div>
-                <div class="stat-tile-value" style="color: ${grossMarginColor};">${agg.inAll > 0 ? pct(agg.grossMargin) : '—'}</div>
-                <div class="stat-tile-sub">(收 − 租金) ÷ 收 · 業界 20-40%</div>
-            </div>
-            <div class="stat-tile">
-                <div class="stat-tile-label"><i class="ph ph-percent"></i> 淨利率</div>
-                <div class="stat-tile-value" style="color: ${netMarginColor};">${agg.inAll > 0 ? pct(agg.netMargin) : '—'}</div>
-                <div class="stat-tile-sub">淨利 ÷ 收 · 目標 ≥ 15%</div>
-            </div>
-            <div class="stat-tile">
-                <div class="stat-tile-label"><i class="ph ph-receipt"></i> OpEx 營業費用率</div>
-                <div class="stat-tile-value" style="color: ${opexColor};">${agg.inAll > 0 ? pct(agg.opexRatio) : '—'}</div>
-                <div class="stat-tile-sub">已付 ÷ 已收 · 目標 ≤ 80%</div>
-            </div>
-        </div>
-    `;
+    return renderReportStatTiles([
+        {
+            label: 'NOI 淨營運收入', icon: 'ph-trend-up', value: signedReportMoney(agg.noi),
+            color: agg.noi >= 0 ? 'var(--text-main)' : 'var(--color-danger)',
+            caption: `收 ${signedReportMoney(agg.inAll)} − 付 ${moneyAmount(agg.outAll)}`
+        },
+        {
+            label: '毛利率', icon: 'ph-chart-pie-slice', color: grossMarginColor,
+            value: agg.inAll > 0 ? pct(agg.grossMargin) : '—', caption: '(收 − 租金) ÷ 收 · 業界 20-40%'
+        },
+        {
+            label: '淨利率', icon: 'ph-percent', color: netMarginColor,
+            value: agg.inAll > 0 ? pct(agg.netMargin) : '—', caption: '淨利 ÷ 收 · 目標 ≥ 15%'
+        },
+        {
+            label: 'OpEx 營業費用率', icon: 'ph-receipt', color: opexColor,
+            value: agg.inAll > 0 ? pct(agg.opexRatio) : '—', caption: '已付 ÷ 已收 · 目標 ≤ 80%'
+        }
+    ]);
 }
 
 // 房東租金 偵測結果說明
@@ -1015,14 +989,11 @@ function renderSingleBuildingAnalysis(buildingId) {
     const income = bucketIncomeOf(operating);
 
     return `
-        <div class="bldg-hero">
-            <div class="bldg-hero-info">
-                <h2>${building.name}</h2>
-            </div>
-            <button class="btn btn-outline" data-action="export-analysis-pdf" data-building-id="${building.id}" title="只匯出 ${building.name} 的財務報表">
-                <i class="ph ph-file-pdf"></i> 匯出 ${building.name} PDF
+        ${renderReportBuildingHeading(building.name, `
+            <button class="btn btn-outline" data-action="export-analysis-pdf" data-building-id="${esc(building.id)}" title="只匯出 ${esc(building.name)} 的財務報表">
+                <i class="ph ph-file-pdf"></i> 匯出 ${esc(building.name)} PDF
             </button>
-        </div>
+        `)}
 
         ${renderFinancialKpiTiles(agg)}
 
@@ -1278,9 +1249,9 @@ function renderAnalysisAllBuildings() {
         </div>
 
         <!-- P&L 對比表 (5 cols: 收入/支出/結餘/毛利率/淨利率) -->
-        <div class="report-chart-card">
-            <div class="report-chart-title"><i class="ph ph-table"></i> 各館 收支損益表</div>
-            <div style="overflow-x: auto;">
+        ${renderReportTableCard({
+            title: '各館 收支損益表',
+            table: `
                 <table class="report-table report-pnl-table">
                     <thead>
                         <tr>
@@ -1313,8 +1284,8 @@ function renderAnalysisAllBuildings() {
                         </tr>
                     </tbody>
                 </table>
-            </div>
-        </div>
+            `
+        })}
 
         <!-- ${grouping === 'group' ? '各群組' : '各館'} 支出分項表 (rows = 項目, cols = 各${grouping === 'group' ? '群組' : '館'} + 全館合計) -->
         <div class="report-chart-card">
@@ -1726,18 +1697,6 @@ const TABS = [
     { key: 'yearly',    icon: 'ph-calendar',      label: '年度總表' }
 ];
 
-function renderTabBar() {
-    return `
-        <div class="reports-hub-tabs" role="tablist">
-            ${TABS.map(t => `
-                <button type="button" class="reports-hub-tab ${t.key === reportState.activeTab ? 'is-active' : ''}" data-tab="${t.key}" role="tab">
-                    <i class="ph ${t.icon}"></i> ${t.label}
-                </button>
-            `).join('')}
-        </div>
-    `;
-}
-
 export function renderReports() {
     // 每次 render 開頭 reset mode filter 快取 (用戶可能切過 mode)
     _resetModeCache();
@@ -1753,11 +1712,11 @@ export function renderReports() {
     // 年度總表自帶年份 picker，不需要區間日期
     const showRangePicker = reportState.activeTab !== 'yearly';
     return `
-        ${renderTabBar()}
+        ${renderReportTabs(TABS, reportState.activeTab, '報表')}
         <div class="cutoff-banner" title="${FINANCE_CUTOFF_DATE} 之前的舊資料保留在 DB 但不算進統計">
             <i class="ph ph-pin"></i> 起算自 <strong>${FINANCE_CUTOFF_DATE}</strong> · 之前的歷史不算進報表
         </div>
-        ${showRangePicker ? `<div style="margin-bottom: 1rem;">${renderRangePicker()}</div>` : ''}
+        ${showRangePicker ? renderReportRangePicker() : ''}
         ${tabContent}
     `;
 }

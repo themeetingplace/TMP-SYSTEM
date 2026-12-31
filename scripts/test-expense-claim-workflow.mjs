@@ -37,13 +37,13 @@ const report = buildExpenseBuildingReport([
     { ...incomeApproved, id: 'income', buildingId: 'B', amount: 500, expenseDate: '2026-12-11' },
     { ...personalSubmitted, id: 'old', buildingId: 'B', amount: 250, expenseDate: '2026-11-15' },
     { ...personalSubmitted, id: 'other-mode', buildingId: 'C', amount: 9999, expenseDate: '2026-12-13' }
-], ['A', 'B', 'D'], '2026-12');
+], ['A', 'B', 'D'], { start: '2026-12-01', end: '2026-12-12' });
 assert.deepEqual(report.all.rows.map(row => row.id), ['rejected', 'petty', 'income', 'pending', 'deducted']);
 assert.deepEqual(report.all.summary, { expenses: 1200, outstandingPersonal: 800, pettySpent: 100, pettyIncome: 500 });
 assert.deepEqual(report.byBuilding.get('A').summary, { expenses: 1100, outstandingPersonal: 800, pettySpent: 0, pettyIncome: 0 });
 assert.deepEqual(report.byBuilding.get('B').rows.map(row => row.id), ['petty', 'income']);
 assert.deepEqual(report.byBuilding.get('D').rows, []);
 assert.equal(report.byBuilding.has('C'), false);
-assert.equal(buildExpenseBuildingReport([{ ...personalSubmitted, buildingId: 'A', amount: 10 }], ['A'], '').all.summary.expenses, 10);
+assert.equal(buildExpenseBuildingReport([{ ...personalSubmitted, buildingId: 'A', amount: 10 }], ['A']).all.summary.expenses, 10);
 
 console.log('expense claim workflow regression checks passed');

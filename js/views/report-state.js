@@ -118,11 +118,11 @@ export const RANGE_PRESETS = [
 ];
 
 // 套用預設選項
-export function applyRangePreset(key) {
-    const p = RANGE_PRESETS.find(x => x.key === key);
+export function applyRangePreset(key, state = reportState, presets = RANGE_PRESETS) {
+    const p = presets.find(x => x.key === key);
     if (!p) return;
     const r = p.compute();
-    reportState.viewRange = { ...r, preset: key };
+    state.viewRange = { ...r, preset: key };
 }
 
 // 顯示用 label (例：「本月 (06/01 ~ 06/10)」)

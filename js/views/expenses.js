@@ -9,6 +9,13 @@ import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
 import { moneyAmount } from '../utils/moneyDisplay.js';
 import { consumeExpensePrefill } from '../utils/expensePrefill.js';
 import { enhanceAmountInput } from '../utils/amountInput.js';
+import { emptyState } from '../utils/emptyState.js';
+import { initRangePicker } from '../utils/dateRangePicker.js';
+import {
+    renderReportBuildingHeading, renderReportBuildingTabs, renderReportRangePicker,
+    renderReportStatTiles, renderReportTableCard, renderReportTabs
+} from '../utils/reportComponents.js';
+import { applyRangePreset, RANGE_PRESETS } from './report-state.js';
 import {
     buildExpenseBuildingReport,
     expenseClaimMatchesFilter,
@@ -38,6 +45,10 @@ const RECEIPT_MARKERS = [
     { key: 'printed', field: 'receiptPrintedAt', label: '已列印' },
     { key: 'paper_received', field: 'receiptPaperReceivedAt', label: '已收紙本' }
 ];
+const OWNER_TABS = [
+    { key: 'review', icon: 'ph-stamp', label: '審核與請款' },
+    { key: 'report', icon: 'ph-chart-bar', label: '各館報表' }
+];
 
 let claims = [];
 let isLoading = true;
@@ -51,8 +62,22 @@ let claimsLoadId = 0;
 let ownerSection = 'review';
 let reportBuilding = 'all';
 let reportReceiptFilter = 'all';
-const reportMonthFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit' });
-let reportMonth = reportMonthFormat.format(new Date());
+const expenseRangeState = {};
+applyRangePreset('thisMonth', expenseRangeState);
+const expenseRangePresets = RANGE_PRESETS.map(preset => preset.key === 'all' ? {
+    ...preset,
+    compute() {
+        const range = preset.compute();
+        const modeIds = currentModeBuildingIdSet();
+        for (const claim of claims) {
+            if (!modeIds.has(claim.buildingId) || !claim.expenseDate) continue;
+            if (claim.expenseDate < range.start) range.start = claim.expenseDate;
+            if (claim.expenseDate > range.end) range.end = claim.expenseDate;
+        }
+        return range;
+    }
+} : preset);
+const rangePickerCleanups = new WeakMap();
 const reportPageSize = 50;
 let reportLimit = reportPageSize;
 
@@ -172,25 +197,33 @@ function filteredClaims() {
 
 function claimsTableHtml(rows, reportOnly = false) {
     if (!rows.length) {
-        const hint = reportOnly ? '可調整月份、館別或單據狀態。'
-            : isReviewer() ? '目前篩選條件下沒有需要處理的帳款。' : '點上方快速入口建立第一筆。';
+        if (reportOnly) return emptyState({
+            mode: 'table-row', colspan: 7, icon: 'ph-receipt',
+            title: '目前沒有符合的報帳', hint: '可調整日期區間、館別或單據狀態。'
+        });
+        const hint = isReviewer() ? '目前篩選條件下沒有需要處理的帳款。' : '點上方快速入口建立第一筆。';
         return `<tr><td colspan="7"><div class="expense-empty"><i class="ph ph-receipt"></i><strong>目前沒有符合的報帳</strong><span>${hint}</span></div></td></tr>`;
     }
     return rows.map(c => {
         const category = CATEGORY_META[c.category] || CATEGORY_META.other;
         const funding = FUNDING_META[c.fundingSource] || FUNDING_META.company;
         const status = expenseClaimStatusMeta(c);
+        const secondaryClass = reportOnly ? 'cell-sub' : 'expense-cell-sub';
+        const categoryHtml = `<i class="ph ${category.icon}" aria-hidden="true"></i> ${category.label}`;
+        const amount = (isIncome(c) ? '+' : '') + moneyAmount(c.amount);
         return `
             <tr data-status="${esc(c.status)}" data-search="${escapeAttr([c.merchant, c.description, c.submittedByName, buildingName(c.buildingId)].join(' ').toLowerCase())}">
-                <td><strong>${esc(c.expenseDate)}</strong><small class="expense-cell-sub">${esc(formatDateTime(c.submittedAt))} 送出</small></td>
-                <td><strong>${esc(buildingName(c.buildingId))}</strong><small class="expense-cell-sub">${esc(c.submittedByName || '—')}</small></td>
-                <td><span class="expense-category-chip tone-${category.tone}"><i class="ph ${category.icon}"></i>${category.label}</span><small class="expense-cell-sub"><i class="ph ${funding.icon}"></i> ${funding.label}</small></td>
-                <td><strong>${esc(c.merchant || (isIncome(c) ? '未填收入來源' : '未填商家'))}</strong><small class="expense-cell-sub expense-clamp">${esc(c.description || '無備註')}</small></td>
-                <td class="expense-amount ${isIncome(c) ? 'is-income' : ''}">${isIncome(c) ? '+' : ''}${moneyAmount(c.amount)}</td>
+                <td><strong${reportOnly ? ' style="white-space: nowrap;"' : ''}>${esc(c.expenseDate)}</strong><div class="${secondaryClass}">${esc(formatDateTime(c.submittedAt))} 送出</div></td>
+                <td><strong>${esc(buildingName(c.buildingId))}</strong><div class="${secondaryClass}">${esc(c.submittedByName || '—')}</div></td>
+                <td>${reportOnly ? categoryHtml : `<span class="expense-category-chip tone-${category.tone}">${categoryHtml}</span>`}<div class="${secondaryClass}"><i class="ph ${funding.icon}" aria-hidden="true"></i> ${funding.label}</div></td>
+                <td><strong>${esc(c.merchant || (isIncome(c) ? '未填收入來源' : '未填商家'))}</strong><div class="${secondaryClass}${reportOnly ? '' : ' expense-clamp'}">${esc(c.description || '無備註')}</div></td>
+                ${reportOnly
+                    ? `<td class="tabular-nums" style="text-align: right; white-space: nowrap;">${amount}</td>`
+                    : `<td class="expense-amount ${isIncome(c) ? 'is-income' : ''}">${amount}</td>`}
                 <td>
                     <span class="status-badge ${status.cls}"><i class="ph ${status.icon}"></i> ${status.label}</span>
                     ${window.__currentRole === 'owner' ? RECEIPT_MARKERS.filter(marker => c[marker.field]).map(marker =>
-                        `<small class="expense-cell-sub"><i class="ph ph-check" aria-hidden="true"></i> ${marker.label}</small>`
+                        `<div class="${secondaryClass}"><i class="ph ph-check" aria-hidden="true"></i> ${marker.label}</div>`
                     ).join('') : ''}
                 </td>
                 <td>${claimActionHtml(c, reportOnly)}</td>
@@ -198,31 +231,18 @@ function claimsTableHtml(rows, reportOnly = false) {
     }).join('');
 }
 
-function ownerSectionTabs() {
-    if (window.__currentRole !== 'owner') return '';
-    return `<div class="filter-tabs expense-owner-tabs" aria-label="館務報帳檢視">
-        <button type="button" class="filter-tab ${ownerSection === 'review' ? 'active' : ''}" data-expense-section="review" aria-pressed="${ownerSection === 'review'}">審核與請款</button>
-        <button type="button" class="filter-tab ${ownerSection === 'report' ? 'active' : ''}" data-expense-section="report" aria-pressed="${ownerSection === 'report'}">各館報表</button>
-    </div>`;
-}
-
 function buildingReportHtml() {
+    if (isLoading) return `<div class="report-chart-card" role="status">${emptyState({
+        mode: 'inline', icon: 'ph-clock', title: '正在載入各館報表…'
+    })}</div>`;
     const modeIds = currentModeBuildingIdSet();
     const scoped = claims.filter(c => modeIds.has(c.buildingId));
     const buildingIdsWithClaims = new Set(scoped.map(c => c.buildingId));
-    const buildings = getSortedBuildings({
-        compareWithinStatus: (a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name)
-    }).filter(b =>
+    const buildings = getSortedBuildings().filter(b =>
         modeIds.has(b.id) && (b.status !== 'inactive' || buildingIdsWithClaims.has(b.id))
     );
-    const todayMonth = reportMonthFormat.format(new Date());
-    const months = [...new Set([todayMonth, reportMonth, ...scoped.map(c => c.expenseDate?.slice(0, 7))]
-        .filter(month => /^\d{4}-\d{2}$/.test(month)))].sort().reverse();
-    const monthOptions = months.map(month => {
-        const [year, number] = month.split('-');
-        return `<option value="${month}" ${reportMonth === month ? 'selected' : ''}>${year} 年 ${Number(number)} 月</option>`;
-    }).join('');
-    const report = buildExpenseBuildingReport(scoped, buildings.map(b => b.id), reportMonth);
+    const range = expenseRangeState.viewRange;
+    const report = buildExpenseBuildingReport(scoped, buildings.map(b => b.id), range.preset === 'all' ? null : range);
     const selection = buildings.find(b => b.id === reportBuilding);
     const selectedId = selection?.id || 'all';
     const details = selection ? report.byBuilding.get(selectedId) : report.all;
@@ -231,63 +251,59 @@ function buildingReportHtml() {
         const marker = RECEIPT_MARKERS.find(item => item.key === reportReceiptFilter);
         return !marker || Boolean(claim[marker.field]);
     });
-    const summaryRow = (id, label, { summary }) => `
-        <tr class="${selectedId === id ? 'is-selected' : ''}">
-            <th scope="row">
-                <button type="button" class="btn btn-outline btn-xs" data-expense-report-building="${escapeAttr(id)}" aria-pressed="${selectedId === id}">${esc(label)}</button>
-            </th>
-            <td data-label="支出合計">${moneyAmount(summary.expenses)}</td>
-            <td data-label="未結代墊">${moneyAmount(summary.outstandingPersonal)}</td>
-            <td data-label="零用金支出">${moneyAmount(summary.pettySpent)}</td>
-            <td data-label="零用金收入">${moneyAmount(summary.pettyIncome)}</td>
-        </tr>`;
+    const metrics = [
+        { key: 'expenses', label: '支出合計', icon: 'ph-receipt', caption: '依收支日期統計 · 不含已退回' },
+        { key: 'outstandingPersonal', label: '未結代墊', icon: 'ph-hand-coins', color: 'var(--color-warning-text)', caption: '待審核或已通過待處理' },
+        { key: 'pettySpent', label: '零用金支出', icon: 'ph-arrow-up-right' },
+        { key: 'pettyIncome', label: '零用金收入', icon: 'ph-arrow-down-left', color: 'var(--color-success)' }
+    ];
 
-    if (isLoading) return '<div class="card expense-empty" role="status">正在載入各館報表…</div>';
+    const summaryCells = summary => metrics.map(({ key }) =>
+        `<td class="tabular-nums" style="text-align: right;">${summary[key] ? moneyAmount(summary[key]) : ''}</td>`
+    ).join('');
+    const comparison = !selection && buildings.length ? renderReportTableCard({
+        title: '各館收支比較',
+        table: `
+            <table class="report-table report-pnl-table">
+                <thead><tr><th scope="col">館別</th>${metrics.map(({ label }) => `<th scope="col" style="text-align: right;">${label}</th>`).join('')}</tr></thead>
+                <tbody>
+                    ${buildings.map(building => `
+                        <tr tabindex="0" style="cursor: pointer;" data-building-sub="${escapeAttr(building.id)}">
+                            <td style="font-weight: 600;">${esc(building.name)}</td>
+                            ${summaryCells(report.byBuilding.get(building.id).summary)}
+                        </tr>`).join('')}
+                    <tr class="pnl-total-row"><td><strong>合計</strong></td>${summaryCells(report.all.summary)}</tr>
+                </tbody>
+            </table>`
+    }) : '';
+    const detailTable = renderReportTableCard({
+        title: `${selection?.name || '各館'}報帳明細`,
+        icon: 'ph-receipt',
+        status: `<span class="text-xs text-muted" role="status">共 ${visibleDetails.length} 筆</span>`,
+        controls: `
+            <label class="flex items-center gap-2 mb-4 text-sm" style="white-space: nowrap;">
+                單據狀態
+                <select class="form-input" style="width: auto;" data-expense-report-receipt>
+                    <option value="all" ${reportReceiptFilter === 'all' ? 'selected' : ''}>全部</option>
+                    <option value="unprinted" ${reportReceiptFilter === 'unprinted' ? 'selected' : ''}>有附件待列印</option>
+                    ${RECEIPT_MARKERS.map(marker => `<option value="${marker.key}" ${reportReceiptFilter === marker.key ? 'selected' : ''}>${marker.label}</option>`).join('')}
+                </select>
+            </label>`,
+        table: `
+            <table class="report-table">
+                <thead style="white-space: nowrap;"><tr><th>日期</th><th>館別／申請人</th><th>類別／付款</th><th style="min-width: 8rem;">內容</th><th style="text-align: right;">金額</th><th>請款狀態</th><th>操作</th></tr></thead>
+                <tbody>${claimsTableHtml(visibleDetails.slice(0, reportLimit), true)}</tbody>
+            </table>`,
+        footer: visibleDetails.length > reportLimit ? '<button type="button" class="btn btn-outline mt-2" data-expense-report-more>顯示更多</button>' : ''
+    });
 
     return `
-        <section class="card expense-ledger-card" aria-labelledby="expense-report-title">
-            <div class="expense-ledger-head expense-report-head">
-                <h3 id="expense-report-title">各館報帳總覽</h3>
-                <label class="expense-report-month">收支月份
-                    <select class="form-input" data-expense-report-month>
-                        <option value="" ${reportMonth === '' ? 'selected' : ''}>全部月份</option>
-                        ${monthOptions}
-                    </select>
-                </label>
-            </div>
-            <div class="expense-report-totals">
-                <table class="expense-report-summary" aria-label="各館收支合計">
-                    <thead><tr><th scope="col">館別</th><th scope="col">支出合計</th><th scope="col">未結代墊</th><th scope="col">零用金支出</th><th scope="col">零用金收入</th></tr></thead>
-                    <tbody>
-                        ${summaryRow('all', '各館合計', report.all)}
-                        ${buildings.map(b => summaryRow(b.id, b.name, report.byBuilding.get(b.id))).join('')}
-                    </tbody>
-                </table>
-            </div>
-            <p class="expense-report-note">依收支日期統計，已退回紀錄只顯示在明細。未結代墊包含待審核及已通過待處理的個人代墊。</p>
-        </section>
-        <section class="card expense-ledger-card" aria-labelledby="expense-report-details-title">
-            <div class="expense-ledger-head">
-                <h3 id="expense-report-details-title">${esc(selection?.name || '各館')}報帳明細</h3>
-                <div class="expense-report-detail-tools">
-                    <label class="expense-report-month">單據狀態
-                        <select class="form-input" data-expense-report-receipt>
-                            <option value="all" ${reportReceiptFilter === 'all' ? 'selected' : ''}>全部</option>
-                            <option value="unprinted" ${reportReceiptFilter === 'unprinted' ? 'selected' : ''}>有附件待列印</option>
-                            ${RECEIPT_MARKERS.map(marker => `<option value="${marker.key}" ${reportReceiptFilter === marker.key ? 'selected' : ''}>${marker.label}</option>`).join('')}
-                        </select>
-                    </label>
-                    <span class="text-xs text-muted" role="status">共 ${visibleDetails.length} 筆</span>
-                </div>
-            </div>
-            <div class="table-container expense-table-wrap">
-                <table class="data-table expense-table">
-                    <thead><tr><th>日期</th><th>館別／申請人</th><th>類別／付款</th><th>內容</th><th>金額</th><th>請款狀態</th><th>操作</th></tr></thead>
-                    <tbody>${claimsTableHtml(visibleDetails.slice(0, reportLimit), true)}</tbody>
-                </table>
-            </div>
-            ${visibleDetails.length > reportLimit ? '<button type="button" class="btn btn-outline expense-report-more" data-expense-report-more>顯示更多</button>' : ''}
-        </section>`;
+        ${renderReportRangePicker(expenseRangeState, expenseRangePresets)}
+        ${renderReportBuildingTabs(buildings, selectedId)}
+        ${selection ? renderReportBuildingHeading(selection.name) : ''}
+        ${renderReportStatTiles(metrics.map(metric => ({ ...metric, value: moneyAmount(details.summary[metric.key]) })))}
+        ${comparison}
+        ${detailTable}`;
 }
 
 function contentHtml() {
@@ -296,11 +312,12 @@ function contentHtml() {
         activeFilter = isReviewer() ? 'pending' : 'all';
         initializedFilterRole = roleKey;
     }
-    const ownerTabs = ownerSectionTabs();
+    const isOwner = window.__currentRole === 'owner';
+    const ownerTabs = isOwner ? renderReportTabs(OWNER_TABS, ownerSection, '館務報帳') : '';
     if (loadError) {
         return `${ownerTabs}<div class="card expense-load-error"><i class="ph ph-warning-circle"></i><strong>報帳資料載入失敗</strong><span>${esc(loadError)}</span><button type="button" class="btn btn-outline" data-expense-retry>重新載入</button></div>`;
     }
-    if (window.__currentRole === 'owner' && ownerSection === 'report') return ownerTabs + buildingReportHtml();
+    if (isOwner && ownerSection === 'report') return `<div>${ownerTabs}${buildingReportHtml()}</div>`;
     const visible = filteredClaims();
     const scoped = claims.filter(c => currentModeBuildingIdSet(getMode()).has(c.buildingId) && (activeBuilding === 'all' || c.buildingId === activeBuilding));
     const monthKey = TODAY.slice(0, 7);
@@ -318,6 +335,7 @@ function contentHtml() {
     const buildingOptions = scopedBuildings();
 
     return `
+        <div>
         ${ownerTabs}
         <section class="expense-intro ${isReviewer() ? 'is-reviewer' : ''}">
             <div>
@@ -327,6 +345,7 @@ function contentHtml() {
             </div>
             <div class="expense-intro-mark" aria-hidden="true"><i class="ph ${isReviewer() ? 'ph-stamp' : 'ph-receipt'}"></i><span>${isReviewer() ? 'REVIEW' : 'CLAIM'}</span></div>
         </section>
+        </div>
 
         ${!isReviewer() ? `<section class="expense-quick-section" aria-labelledby="expense-quick-title">
             <h3 class="expense-quick-title" id="expense-quick-title">快速新增記帳</h3>
@@ -382,8 +401,14 @@ export function renderExpenses() {
 function paint(scope) {
     const root = scope?.querySelector?.('#expenses-page-root') || document.querySelector('#expenses-page-root');
     if (!root) return;
+    clearExpenseRangePicker(root);
     root.innerHTML = contentHtml();
     bindActions(root);
+}
+
+function clearExpenseRangePicker(root) {
+    rangePickerCleanups.get(root)?.();
+    rangePickerCleanups.delete(root);
 }
 
 async function loadClaims(scope) {
@@ -764,31 +789,45 @@ async function deleteClaim(claim) {
 }
 
 function bindActions(root) {
-    root.querySelectorAll('[data-expense-section]').forEach(btn => btn.addEventListener('click', () => {
-        if (ownerSection === btn.dataset.expenseSection) return;
-        ownerSection = btn.dataset.expenseSection;
-        paint(root.closest('.view-section'));
-        root.querySelector('[data-expense-section][aria-pressed="true"]')?.focus({ preventScroll: true });
-    }));
-    root.querySelector('[data-expense-report-month]')?.addEventListener('change', event => {
-        reportMonth = event.target.value;
+    const disposePicker = initRangePicker(root, () => {
         reportLimit = reportPageSize;
         paint(root.closest('.view-section'));
-        root.querySelector('[data-expense-report-month]')?.focus({ preventScroll: true });
-    });
+    }, expenseRangeState, expenseRangePresets);
+    if (disposePicker) rangePickerCleanups.set(root, disposePicker);
+    root.querySelectorAll('.reports-hub-tabs [data-tab]').forEach(btn => btn.addEventListener('click', () => {
+        if (ownerSection === btn.dataset.tab) return;
+        ownerSection = btn.dataset.tab;
+        paint(root.closest('.view-section'));
+        root.querySelector('.reports-hub-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+    }));
     root.querySelector('[data-expense-report-receipt]')?.addEventListener('change', event => {
         reportReceiptFilter = event.target.value;
         reportLimit = reportPageSize;
         paint(root.closest('.view-section'));
         root.querySelector('[data-expense-report-receipt]')?.focus({ preventScroll: true });
     });
-    root.querySelectorAll('[data-expense-report-building]').forEach(btn => btn.addEventListener('click', () => {
+    function selectReportBuilding(btn) {
         if (btn.getAttribute('aria-pressed') === 'true') return;
-        reportBuilding = btn.dataset.expenseReportBuilding;
+        reportBuilding = btn.dataset.buildingSub;
         reportLimit = reportPageSize;
+        const scroll = root.querySelector('.bldg-subtab-row').scrollLeft;
         paint(root.closest('.view-section'));
-        root.querySelector('[data-expense-report-building][aria-pressed="true"]')?.focus({ preventScroll: true });
-    }));
+        const tabs = root.querySelector('.bldg-subtab-row');
+        if (!tabs) return;
+        tabs.scrollLeft = scroll;
+        const active = tabs.querySelector('[aria-pressed="true"]');
+        active?.focus({ preventScroll: true });
+        active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    root.querySelectorAll('[data-building-sub]').forEach(btn => {
+        btn.addEventListener('click', () => selectReportBuilding(btn));
+        if (btn.tagName !== 'TR') return;
+        btn.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            selectReportBuilding(btn);
+        });
+    });
     root.querySelector('[data-expense-report-more]')?.addEventListener('click', () => {
         reportLimit += reportPageSize;
         paint(root.closest('.view-section'));
@@ -822,15 +861,32 @@ function bindActions(root) {
 function subscribeToClaims(scope) {
     if (realtimeChannel) supabase.removeChannel(realtimeChannel);
     realtimeChannel = supabase.channel('expense-claims-page')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'expense_claims' }, () => loadClaims(scope))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'expense_claims' }, () => {
+            if (scope.isConnected) void loadClaims(scope);
+        })
         .subscribe();
 }
 
-export async function initExpensesActions(scope) {
-    currentSession = await getSession();
-    bindActions(scope);
-    await loadClaims(scope);
-    subscribeToClaims(scope);
-    const prefill = consumeExpensePrefill();
-    if (prefill) requestAnimationFrame(() => openClaimForm(prefill));
+export function initExpensesActions(scope) {
+    const root = scope.querySelector('#expenses-page-root');
+    let disposed = false;
+    void (async () => {
+        const session = await getSession();
+        if (disposed) return;
+        currentSession = session;
+        await loadClaims(scope);
+        if (disposed) return;
+        subscribeToClaims(scope);
+        const prefill = consumeExpensePrefill();
+        if (prefill) requestAnimationFrame(() => { if (!disposed) openClaimForm(prefill); });
+    })();
+    return () => {
+        disposed = true;
+        claimsLoadId++;
+        clearExpenseRangePicker(root);
+        if (realtimeChannel) {
+            supabase.removeChannel(realtimeChannel);
+            realtimeChannel = null;
+        }
+    };
 }
