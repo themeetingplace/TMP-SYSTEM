@@ -6,7 +6,7 @@ import { getMode } from '../utils/appMode.js';
 import { currentModeBuildingIdSet } from '../utils/modeFilter.js';
 import { openConfirm, openDetailModal, openFormModal, openModal, showToast } from '../utils/ui.js';
 import { escapeHtml as esc, escapeAttr } from '../utils/escape.js';
-import { moneyAmount } from '../utils/moneyDisplay.js';
+import { moneyAmount, moneyText } from '../utils/moneyDisplay.js';
 import { consumeExpensePrefill } from '../utils/expensePrefill.js';
 import { enhanceAmountInput } from '../utils/amountInput.js';
 import { emptyState } from '../utils/emptyState.js';
@@ -21,6 +21,7 @@ import {
     expenseClaimMatchesFilter,
     expenseClaimStatusMeta,
     expenseReviewerActions,
+    groupExpensePayouts,
     isExpenseIncome
 } from '../utils/expenseClaimWorkflow.js';
 
@@ -47,8 +48,10 @@ const RECEIPT_MARKERS = [
 ];
 const OWNER_TABS = [
     { key: 'review', icon: 'ph-stamp', label: '審核與請款' },
+    { key: 'payouts', icon: 'ph-hand-coins', label: '小幫手請款' },
     { key: 'report', icon: 'ph-chart-bar', label: '各館報表' }
 ];
+const PAYOUT_ACTIONS = { rent_deduction: '從房費扣除', pay: '已付款' };
 
 let claims = [];
 let isLoading = true;
@@ -60,6 +63,10 @@ let realtimeChannel = null;
 let initializedFilterRole = '';
 let claimsLoadId = 0;
 let ownerSection = 'review';
+let payoutPerson = null;
+let showPayoutHistory = false;
+let payoutBatchRunning = false;
+const payoutSelection = new Set();
 let reportBuilding = 'all';
 let reportReceiptFilter = 'all';
 const expenseRangeState = {};
@@ -195,11 +202,12 @@ function filteredClaims() {
         .filter(c => expenseClaimMatchesFilter(c, activeFilter));
 }
 
-function claimsTableHtml(rows, reportOnly = false) {
+function claimsTableHtml(rows, { reportOnly = false, selectablePayouts = false } = {}) {
     if (!rows.length) {
         if (reportOnly) return emptyState({
-            mode: 'table-row', colspan: 7, icon: 'ph-receipt',
-            title: '目前沒有符合的報帳', hint: '可調整日期區間、館別或單據狀態。'
+            mode: 'table-row', colspan: selectablePayouts ? 8 : 7, icon: 'ph-receipt',
+            title: selectablePayouts ? '目前沒有未結代墊' : '目前沒有符合的報帳',
+            hint: selectablePayouts ? '可切換至全部明細查看處理紀錄。' : '可調整日期區間、館別或單據狀態。'
         });
         const hint = isReviewer() ? '目前篩選條件下沒有需要處理的帳款。' : '點上方快速入口建立第一筆。';
         return `<tr><td colspan="7"><div class="expense-empty"><i class="ph ph-receipt"></i><strong>目前沒有符合的報帳</strong><span>${hint}</span></div></td></tr>`;
@@ -213,6 +221,9 @@ function claimsTableHtml(rows, reportOnly = false) {
         const amount = (isIncome(c) ? '+' : '') + moneyAmount(c.amount);
         return `
             <tr data-status="${esc(c.status)}" data-search="${escapeAttr([c.merchant, c.description, c.submittedByName, buildingName(c.buildingId)].join(' ').toLowerCase())}">
+                ${selectablePayouts ? `<td>${expenseReviewerActions(c).includes('rent_deduction')
+                    ? `<input type="checkbox" data-payout-claim="${escapeAttr(c.id)}" aria-label="選取 ${escapeAttr(c.merchant || c.expenseDate)} ${escapeAttr(moneyText(c.amount))}" ${payoutSelection.has(c.id) ? 'checked' : ''}>`
+                    : ''}</td>` : ''}
                 <td><strong${reportOnly ? ' style="white-space: nowrap;"' : ''}>${esc(c.expenseDate)}</strong><div class="${secondaryClass}">${esc(formatDateTime(c.submittedAt))} 送出</div></td>
                 <td><strong>${esc(buildingName(c.buildingId))}</strong><div class="${secondaryClass}">${esc(c.submittedByName || '—')}</div></td>
                 <td>${reportOnly ? categoryHtml : `<span class="expense-category-chip tone-${category.tone}">${categoryHtml}</span>`}<div class="${secondaryClass}"><i class="ph ${funding.icon}" aria-hidden="true"></i> ${funding.label}</div></td>
@@ -229,6 +240,74 @@ function claimsTableHtml(rows, reportOnly = false) {
                 <td>${claimActionHtml(c, reportOnly)}</td>
             </tr>`;
     }).join('');
+}
+
+function payoutSummaryTiles(ready, awaiting) {
+    return renderReportStatTiles([
+        { label: '待撥金額', icon: 'ph-hand-coins', value: moneyAmount(ready), caption: '已審核，可付款或記錄房費扣款' },
+        { label: '待審核金額', icon: 'ph-clock', value: moneyAmount(awaiting) },
+        { label: '未結代墊合計', icon: 'ph-receipt', value: moneyAmount(ready + awaiting) }
+    ]);
+}
+
+function payoutReportHtml() {
+    if (isLoading) return '<div class="report-chart-card" role="status">正在載入小幫手請款…</div>';
+    const groups = groupExpensePayouts(claims, currentModeBuildingIdSet());
+    const person = groups.get(payoutPerson);
+    if (person) {
+        const rows = showPayoutHistory
+            ? person.rows
+            : person.rows.filter(claim => expenseClaimMatchesFilter(claim, 'pending'));
+        return `
+            ${renderReportBuildingHeading(person.name, '<button type="button" class="btn btn-outline" data-payout-back><i class="ph ph-arrow-left" aria-hidden="true"></i> 返回請款總覽</button>')}
+            ${payoutSummaryTiles(person.readyToSettle, person.awaitingReview)}
+            ${renderReportTableCard({
+                title: '個人代墊明細',
+                icon: 'ph-receipt',
+                controls: `
+                    <label class="flex items-center gap-2 mb-4 text-sm">
+                        <input type="checkbox" data-payout-history ${showPayoutHistory ? 'checked' : ''}> 顯示已處理紀錄
+                    </label>
+                    <div class="flex items-center gap-2 mb-4" style="flex-wrap: wrap;">
+                        <strong role="status" data-payout-selection>已選 0 筆 · $0</strong>
+                        <button type="button" class="btn btn-primary" data-payout-action="rent_deduction" disabled>批次從房費扣除</button>
+                        <button type="button" class="btn btn-outline" data-payout-action="pay" disabled>批次標示已付款</button>
+                    </div>`,
+                table: `
+                    <table class="report-table">
+                        <thead style="white-space: nowrap;"><tr>
+                            <th><input type="checkbox" data-payout-all aria-label="全選已審核的代墊"></th>
+                            <th>日期</th><th>館別／申請人</th><th>類別／付款</th><th style="min-width: 8rem;">內容</th>
+                            <th style="text-align: right;">金額</th><th>請款狀態</th><th>操作</th>
+                        </tr></thead>
+                        <tbody>${claimsTableHtml(rows, { reportOnly: true, selectablePayouts: true })}</tbody>
+                    </table>`
+            })}
+        `;
+    }
+
+    const outstanding = [...groups.values()]
+        .filter(group => group.readyToSettle || group.awaitingReview)
+        .sort((a, b) => b.readyToSettle - a.readyToSettle || b.awaitingReview - a.awaitingReview || a.name.localeCompare(b.name));
+    const ready = outstanding.reduce((sum, group) => sum + group.readyToSettle, 0);
+    const awaiting = outstanding.reduce((sum, group) => sum + group.awaitingReview, 0);
+    return payoutSummaryTiles(ready, awaiting) + renderReportTableCard({
+        title: '依小幫手彙總',
+        table: `
+            <table class="report-table">
+                <thead style="white-space: nowrap;"><tr><th>小幫手</th><th style="text-align: right;">待撥金額</th><th style="text-align: right;">待審核</th><th style="text-align: right;">未結代墊合計</th><th>明細</th></tr></thead>
+                <tbody>
+                    ${outstanding.map(group => `
+                        <tr>
+                            <td><strong>${esc(group.name)}</strong>${group.email && group.email !== group.name ? `<div class="cell-sub">${esc(group.email)}</div>` : ''}</td>
+                            <td style="text-align: right;"><strong>${moneyAmount(group.readyToSettle)}</strong></td>
+                            <td style="text-align: right;">${moneyAmount(group.awaitingReview)}</td>
+                            <td style="text-align: right;">${moneyAmount(group.readyToSettle + group.awaitingReview)}</td>
+                            <td><button type="button" class="btn btn-outline btn-xs" data-payout-person="${escapeAttr(group.id)}" aria-label="查看 ${escapeAttr(group.name)} 的明細">查看明細</button></td>
+                        </tr>`).join('') || emptyState({ mode: 'table-row', colspan: 5, title: '目前沒有未結代墊' })}
+                </tbody>
+            </table>`
+    });
 }
 
 function buildingReportHtml() {
@@ -292,7 +371,7 @@ function buildingReportHtml() {
         table: `
             <table class="report-table">
                 <thead style="white-space: nowrap;"><tr><th>日期</th><th>館別／申請人</th><th>類別／付款</th><th style="min-width: 8rem;">內容</th><th style="text-align: right;">金額</th><th>請款狀態</th><th>操作</th></tr></thead>
-                <tbody>${claimsTableHtml(visibleDetails.slice(0, reportLimit), true)}</tbody>
+                <tbody>${claimsTableHtml(visibleDetails.slice(0, reportLimit), { reportOnly: true })}</tbody>
             </table>`,
         footer: visibleDetails.length > reportLimit ? '<button type="button" class="btn btn-outline mt-2" data-expense-report-more>顯示更多</button>' : ''
     });
@@ -318,6 +397,7 @@ function contentHtml() {
         return `${ownerTabs}<div class="card expense-load-error"><i class="ph ph-warning-circle"></i><strong>報帳資料載入失敗</strong><span>${esc(loadError)}</span><button type="button" class="btn btn-outline" data-expense-retry>重新載入</button></div>`;
     }
     if (isOwner && ownerSection === 'report') return `<div>${ownerTabs}${buildingReportHtml()}</div>`;
+    if (isOwner && ownerSection === 'payouts') return `<div>${ownerTabs}${payoutReportHtml()}</div>`;
     const visible = filteredClaims();
     const scoped = claims.filter(c => currentModeBuildingIdSet(getMode()).has(c.buildingId) && (activeBuilding === 'all' || c.buildingId === activeBuilding));
     const monthKey = TODAY.slice(0, 7);
@@ -691,12 +771,16 @@ function openReceiptMarkers(claim) {
     });
 }
 
-async function reviewClaim(claim, action, note = '') {
-    const { error } = await supabase.rpc('review_expense_claim', {
+function saveClaimReview(claim, action, note = '') {
+    return supabase.rpc('review_expense_claim', {
         p_claim_id: claim.id,
         p_action: action,
         p_note: note || null
     });
+}
+
+async function reviewClaim(claim, action, note = '') {
+    const { error } = await saveClaimReview(claim, action, note);
     if (error) {
         showToast(`處理失敗：${error.message}`, 'danger', 7000);
         return false;
@@ -711,6 +795,117 @@ async function reviewClaim(claim, action, note = '') {
     showToast(messages[action], 'success');
     await loadClaims(document.querySelector('.view-section.active'));
     return true;
+}
+
+function startPayoutBatch(root, action) {
+    const label = PAYOUT_ACTIONS[action];
+    if (!label || payoutBatchRunning || window.__currentRole !== 'owner') return;
+    const personId = payoutPerson;
+    const group = () => groupExpensePayouts(claims, currentModeBuildingIdSet()).get(personId);
+    const person = group();
+    const selectedRows = person?.rows.filter(claim => payoutSelection.has(claim.id) && expenseReviewerActions(claim).includes(action)) || [];
+    if (!selectedRows.length) return;
+    const total = selectedRows.reduce((sum, claim) => sum + claim.amount, 0);
+    let confirmOverlay;
+    openConfirm({
+        title: `批次標示${label}`,
+        message: `將 <strong>${esc(person.name)}</strong> 的 ${selectedRows.length} 筆代墊（合計 <strong>${moneyAmount(total)}</strong>）標示為「${label}」？${action === 'rent_deduction' ? '<p class="text-sm text-muted mt-2">房費仍需另外調整，這裡會記錄請款的處理方式。</p>' : ''}`,
+        confirmLabel: `確認標示${label}`,
+        onMount(overlay) { confirmOverlay = overlay; },
+        async onConfirm() {
+            if (payoutBatchRunning) return false;
+            if (!root.isConnected || window.__currentRole !== 'owner' || ownerSection !== 'payouts' || personId !== payoutPerson) return;
+            const current = new Map(group()?.rows.map(claim => [claim.id, claim]));
+            const changed = selectedRows.some(claim => {
+                const latest = current.get(claim.id);
+                return latest?.amount !== claim.amount || !expenseReviewerActions(latest).includes(action);
+            });
+            if (changed) {
+                showToast('請款資料已更新，請重新確認勾選項目。', 'warning');
+                paint(root.closest('.view-section'));
+                return;
+            }
+            payoutBatchRunning = true;
+            confirmOverlay.querySelectorAll('button').forEach(button => { button.disabled = true; });
+            let succeeded = 0;
+            let settledAmount = 0;
+            const failures = [];
+            try {
+                for (const claim of selectedRows) {
+                    try {
+                        const { error } = await saveClaimReview(claim, action);
+                        if (error) throw error;
+                        payoutSelection.delete(claim.id);
+                        succeeded++;
+                        settledAmount += claim.amount;
+                    } catch (error) {
+                        failures.push(error.message || '連線或資料更新異常');
+                    }
+                }
+            } finally {
+                payoutBatchRunning = false;
+            }
+            const summary = `已標示「${label}」 ${succeeded} 筆（${moneyText(settledAmount)}）`;
+            showToast(failures.length ? `${summary}，${failures.length} 筆未完成 · ${failures[0]}` : summary,
+                failures.length ? 'warning' : 'success', failures.length ? 8000 : 3000);
+            const activeRoot = document.querySelector('.view-section.active #expenses-page-root');
+            if (activeRoot) await loadClaims(activeRoot.closest('.view-section'));
+        }
+    });
+}
+
+function bindPayoutActions(root) {
+    root.querySelectorAll('[data-payout-person]').forEach(button => button.addEventListener('click', () => {
+        payoutPerson = button.dataset.payoutPerson;
+        showPayoutHistory = false;
+        payoutSelection.clear();
+        paint(root.closest('.view-section'));
+        root.querySelector('[data-payout-back]')?.focus({ preventScroll: true });
+    }));
+    root.querySelector('[data-payout-back]')?.addEventListener('click', () => {
+        const previous = payoutPerson;
+        payoutPerson = null;
+        payoutSelection.clear();
+        paint(root.closest('.view-section'));
+        const button = [...root.querySelectorAll('[data-payout-person]')].find(item => item.dataset.payoutPerson === previous);
+        (button || root.querySelector('.reports-hub-tab[aria-selected="true"]'))?.focus({ preventScroll: true });
+    });
+    root.querySelector('[data-payout-history]')?.addEventListener('change', event => {
+        showPayoutHistory = event.target.checked;
+        paint(root.closest('.view-section'));
+        root.querySelector('[data-payout-history]')?.focus({ preventScroll: true });
+    });
+    const all = root.querySelector('[data-payout-all]');
+    if (!all) return;
+    const checkboxes = [...root.querySelectorAll('[data-payout-claim]')];
+    const amounts = new Map(claims.map(claim => [claim.id, claim.amount]));
+    const buttons = root.querySelectorAll('[data-payout-action]');
+    function updateSelection() {
+        const selected = checkboxes.filter(box => box.checked);
+        const total = selected.reduce((sum, box) => sum + amounts.get(box.dataset.payoutClaim), 0);
+        root.querySelector('[data-payout-selection]').textContent = `已選 ${selected.length} 筆 · ${moneyText(total)}`;
+        all.checked = selected.length > 0 && selected.length === checkboxes.length;
+        all.indeterminate = selected.length > 0 && selected.length < checkboxes.length;
+        all.disabled = !checkboxes.length;
+        buttons.forEach(button => { button.disabled = !selected.length || payoutBatchRunning; });
+    }
+    function syncCheckbox(box) {
+        if (box.checked) payoutSelection.add(box.dataset.payoutClaim);
+        else payoutSelection.delete(box.dataset.payoutClaim);
+    }
+    all.addEventListener('change', () => {
+        checkboxes.forEach(box => {
+            box.checked = all.checked;
+            syncCheckbox(box);
+        });
+        updateSelection();
+    });
+    checkboxes.forEach(box => box.addEventListener('change', () => {
+        syncCheckbox(box);
+        updateSelection();
+    }));
+    buttons.forEach(button => button.addEventListener('click', () => startPayoutBatch(root, button.dataset.payoutAction)));
+    updateSelection();
 }
 
 function startReview(claim, action) {
@@ -796,10 +991,12 @@ function bindActions(root) {
     if (disposePicker) rangePickerCleanups.set(root, disposePicker);
     root.querySelectorAll('.reports-hub-tabs [data-tab]').forEach(btn => btn.addEventListener('click', () => {
         if (ownerSection === btn.dataset.tab) return;
+        if (ownerSection === 'payouts') payoutSelection.clear();
         ownerSection = btn.dataset.tab;
         paint(root.closest('.view-section'));
         root.querySelector('.reports-hub-tab[aria-selected="true"]')?.focus({ preventScroll: true });
     }));
+    if (window.__currentRole === 'owner' && ownerSection === 'payouts') bindPayoutActions(root);
     root.querySelector('[data-expense-report-receipt]')?.addEventListener('change', event => {
         reportReceiptFilter = event.target.value;
         reportLimit = reportPageSize;
@@ -862,7 +1059,7 @@ function subscribeToClaims(scope) {
     if (realtimeChannel) supabase.removeChannel(realtimeChannel);
     realtimeChannel = supabase.channel('expense-claims-page')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'expense_claims' }, () => {
-            if (scope.isConnected) void loadClaims(scope);
+            if (scope.isConnected && !payoutBatchRunning) void loadClaims(scope);
         })
         .subscribe();
 }

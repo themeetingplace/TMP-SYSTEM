@@ -40,6 +40,29 @@ export function expenseClaimMatchesFilter(claim, filter) {
     return stage === filter;
 }
 
+export function groupExpensePayouts(claims, buildingIds) {
+    const groups = new Map();
+    for (const claim of claims) {
+        if (!buildingIds.has(claim.buildingId) || claim.fundingSource !== 'personal' || isExpenseIncome(claim)) continue;
+        let group = groups.get(claim.submittedBy);
+        if (!group) {
+            group = {
+                id: claim.submittedBy,
+                name: claim.submittedByName || claim.submittedByEmail || '未填姓名',
+                email: claim.submittedByEmail,
+                awaitingReview: 0,
+                readyToSettle: 0,
+                rows: []
+            };
+            groups.set(group.id, group);
+        }
+        if (claim.status === 'submitted') group.awaitingReview += claim.amount;
+        if (claim.status === 'approved') group.readyToSettle += claim.amount;
+        group.rows.push(claim);
+    }
+    return groups;
+}
+
 function summarizeExpenseReport(rows) {
     const summary = { expenses: 0, outstandingPersonal: 0, pettySpent: 0, pettyIncome: 0 };
     for (const claim of rows) {

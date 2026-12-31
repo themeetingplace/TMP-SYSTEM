@@ -3,7 +3,8 @@ import {
     buildExpenseBuildingReport,
     expenseClaimMatchesFilter,
     expenseClaimStatusMeta,
-    expenseReviewerActions
+    expenseReviewerActions,
+    groupExpensePayouts
 } from '../js/utils/expenseClaimWorkflow.js';
 
 const personalSubmitted = { status: 'submitted', category: 'energy', fundingSource: 'personal' };
@@ -45,5 +46,23 @@ assert.deepEqual(report.byBuilding.get('B').rows.map(row => row.id), ['petty', '
 assert.deepEqual(report.byBuilding.get('D').rows, []);
 assert.equal(report.byBuilding.has('C'), false);
 assert.equal(buildExpenseBuildingReport([{ ...personalSubmitted, buildingId: 'A', amount: 10 }], ['A']).all.summary.expenses, 10);
+
+const firstHelper = { submittedBy: 'helper-1', submittedByName: '同名小幫手', submittedByEmail: 'one@example.test' };
+const secondHelper = { ...firstHelper, submittedBy: 'helper-2', submittedByEmail: 'two@example.test' };
+const payouts = groupExpensePayouts([
+    { ...firstHelper, ...personalApproved, id: 'first-approved', buildingId: 'A', amount: 120 },
+    { ...firstHelper, ...personalSubmitted, id: 'second-building', buildingId: 'B', amount: 55 },
+    { ...firstHelper, ...personalApproved, id: 'deducted', buildingId: 'A', status: 'reimbursed', amount: 30 },
+    { ...firstHelper, ...personalApproved, id: 'rejected', buildingId: 'A', status: 'rejected', amount: 70 },
+    { ...firstHelper, ...pettyApproved, id: 'petty', buildingId: 'A', amount: 90 },
+    { ...firstHelper, ...incomeApproved, id: 'income', buildingId: 'B', fundingSource: 'personal', amount: 110 },
+    { ...firstHelper, ...personalApproved, id: 'other-mode', buildingId: 'C', amount: 200 },
+    { ...secondHelper, ...personalApproved, id: 'other-person', buildingId: 'A', amount: 800 }
+], new Set(['A', 'B']));
+assert.deepEqual([...payouts.keys()], ['helper-1', 'helper-2']);
+assert.equal(payouts.get('helper-1').readyToSettle, 120);
+assert.equal(payouts.get('helper-1').awaitingReview, 55);
+assert.deepEqual(payouts.get('helper-1').rows.map(row => row.id), ['first-approved', 'second-building', 'deducted', 'rejected']);
+assert.equal(payouts.get('helper-2').readyToSettle, 800);
 
 console.log('expense claim workflow regression checks passed');
